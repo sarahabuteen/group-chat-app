@@ -1,0 +1,3 @@
+/* starter/tailwind.css imports Tailwind and starter/tokens.css, the design
+   source of truth (see DESIGN.md). Colors and fonts live there, not here. */
+@import "../../starter/tailwind.css";

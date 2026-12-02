@@ -1,0 +1,260 @@
+# Usuals: [Your Name]
+
+A real-time messaging app for clubs of friends, with channels, threads, reactions, photos, presence and the next meet-up.
+
+**Challenge:** [Group chat app on Frontend Mentor](https://www.frontendmentor.io/challenges/group-chat-app)
+
+**Live URL:** [your-deployed-url.com]
+**Guest URL:** [your-deployed-url.com/guest] (frontend-only: the URL "Open Usuals" leads to)
+**Path:** Full-stack
+
+![Screenshot of your solution](./screenshot.png)
+
+---
+
+## Overview
+
+<!-- Brief description of your implementation. What did you build? What's the experience like? -->
+
+### Tech Stack
+
+<!-- List your technology choices -->
+
+| Layer | Technology |
+|-------|-----------|
+| Framework | Next.js 16 (App Router, TypeScript) |
+| Database | Supabase (Postgres) |
+| Authentication | Supabase Auth |
+| Real-Time | Supabase Realtime |
+| Link Previews | A Next.js route handler on the Node.js runtime |
+| File Storage | Supabase Storage |
+| Hosting | |
+| Styling | Tailwind CSS v4 on the tokens in `starter/tokens.css` |
+| Other | |
+
+---
+
+## Design Decisions
+
+These are the product and design choices I made where the spec left room for interpretation.
+
+### Conversation Threading Model
+
+<!-- How did you solve the "braided conversation" problem? What threading approach did you choose and why? -->
+
+**The problem I was solving:**
+
+**My approach:**
+
+**Why I chose this approach:**
+
+**What I'd do differently:**
+
+### Moving Between Clubs and Channels
+
+<!-- How do people switch clubs, find channels and DMs, and see what's unread? How does it work on a phone? -->
+
+**The problem I was solving:**
+
+**My approach:**
+
+**Why I chose this approach:**
+
+**What I'd do differently:**
+
+### Notification Controls
+
+<!-- How did you give members control over notifications without overwhelming them? -->
+
+**The problem I was solving:**
+
+**My approach:**
+
+**Why I chose this approach:**
+
+**What I'd do differently:**
+
+### Design System
+
+<!-- Did you keep the DESIGN.md you started with, adapt it, or replace it? What did you change, and why? -->
+
+### Other Design Choices
+
+<!-- Document any other significant design decisions: the meet-up, the composer, message actions on phones, presence, the landing page, the guest experience. -->
+
+---
+
+## Technical Decisions
+
+<!-- The architecture behind the product. One short paragraph each: what you chose, why, and what you traded away. A diagram of how a message travels from one browser to another is worth adding. -->
+
+- **Real-time transport and hosting:**
+- **Optimistic sends:** how a sent message reconciles with the server without jumping or doubling
+- **Reconnect and replay:** how a client catches up after a dropped connection without gaps or duplicates
+- **Privacy:** how a private channel stays private in the database, the API, search, mentions, unread counts and real-time subscriptions
+- **Read state and unread counts:**
+- **Meet-up times:** how they're stored so "tonight" and the countdown are right for everyone
+- **Guest mode:** how the script enters the same pipeline as real events, and how guests are kept away from the real database (frontend-only: your simulated server, and how #committee is stripped from the build)
+- **Link previews:** how your server refuses addresses on its own network, and what it caches
+- **What I tried to break:** for example, reading a private channel as a non-member through the API or a real-time subscription
+
+---
+
+## Development Journey
+
+### Initial Approach vs. Final
+
+<!-- What was your initial plan? What changed as you built? Were there any pivots? -->
+
+### Decisions Reconsidered
+
+<!-- What seemed right at first but needed rethinking? Why did you change course? -->
+
+### What Surprised Me
+
+<!-- What was harder than expected? Easier? What didn't you anticipate? -->
+
+### Session Breakdown
+
+<!-- How did you structure your working sessions? What did you accomplish in each? Add rows for however many sessions you worked across. -->
+
+| Session | Focus | What I Accomplished |
+|---------|-------|-------------------|
+| 1 | | |
+| 2 | | |
+| 3 | | |
+
+---
+
+## AI Collaboration Reflection
+
+<!-- This section documents how you worked with AI throughout the project. -->
+
+### How I Used AI
+
+<!-- What was AI most helpful for? Where did you rely on your own judgment? -->
+
+### What Worked Well
+
+<!-- Which prompting strategies or collaboration patterns produced the best results? -->
+
+### What I Learned
+
+<!-- How did your approach to AI collaboration evolve across sessions? What would you do differently next time? -->
+
+### Where I Pushed Back
+
+<!-- Were there moments where AI suggestions weren't right? How did you identify and correct course? -->
+
+---
+
+## Differentiators
+
+### Chosen Differentiator(s)
+
+<!-- Which differentiator(s) did you pick from the spec? -->
+
+**1. [Differentiator Name]**
+
+**Why I chose this:**
+
+**How it enhances the product:**
+
+**Implementation highlights:**
+
+**What I learned:**
+
+<!-- Repeat for second differentiator if applicable -->
+
+---
+
+## Self-Assessment
+
+Rate your implementation honestly. This self-awareness is part of the portfolio artifact. Score against the challenge README's "What Good Looks Like": 1 to 2 is Adequate, 3 to 4 is Good and 5 is Excellent. For Performance, use the targets in the technical requirements.
+
+| Category | Rating | Notes |
+|----------|--------|-------|
+| **Works for real users**: Deployed, functional end-to-end | /5 | |
+| **Real-time experience**: Messages, presence, and typing feel instant and reliable | /5 | |
+| **Design-it-yourself features**: Quality and thoughtfulness of threading, navigation and notification solutions | /5 | |
+| **Design quality**: Typography, spacing, visual hierarchy, polish | /5 | |
+| **Responsive design**: Fully functional and well-designed across devices | /5 | |
+| **Performance**: Fast load, smooth scrolling, efficient real-time updates | /5 | |
+| **Accessibility**: Keyboard nav, screen reader support, contrast, real-time announcements | /5 | |
+| **Edge case handling**: Empty states, errors, disconnection, loading, large channels | /5 | |
+| **Code quality**: Clean, maintainable, well-structured | /5 | |
+| **Landing page**: Compelling, communicates value, visually polished | /5 | |
+| **Guest experience**: Feels alive within seconds, realistic conversations, full features | /5 | |
+
+### Lighthouse Scores
+
+<!-- Run Lighthouse on your deployed landing page and guest URL, and record both -->
+
+| Category | Landing page | Guest URL |
+|----------|--------------|-----------|
+| Performance | | |
+| Accessibility | | |
+| Best Practices | | |
+
+### Accessibility Testing
+
+<!-- What did you test, and with what? -->
+
+- **Keyboard only:**
+- **Screen reader (which one):**
+- **Phone screen reader (VoiceOver or TalkBack):**
+- **200% zoom and 320px wide:**
+- **Reduced motion:**
+- **Automated audit (which tool):**
+
+### Strengths
+
+<!-- What are you most proud of in this project? -->
+
+### Areas for Improvement
+
+<!-- What would you improve with more time? Be specific. -->
+
+---
+
+## Real Use
+
+<!-- Optional, full-stack only. If you ran it with a real group: who, for how long, what they used, what confused them, what broke, and what you changed because of it. -->
+
+---
+
+## Known Limitations
+
+<!-- What doesn't work perfectly? What's missing? What would you add in a v2? -->
+
+---
+
+## Running Locally
+
+```bash
+# Clone the repo
+git clone [your-repo-url]
+cd usuals
+
+# Install dependencies
+npm install
+
+# Set up environment variables
+cp .env.example .env
+# Fill in your credentials
+
+# Run the development server
+npm run dev
+```
+
+### Environment Variables
+
+| Variable | Description |
+|----------|------------|
+| | |
+
+---
+
+## Acknowledgments
+
+Built as a [Frontend Mentor Product Challenge](https://www.frontendmentor.io).
