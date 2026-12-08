@@ -7,7 +7,15 @@ import { useBasePath, useChat } from "./chat-provider";
 // Mentions are stored as tokens: <@profile id> and <#channel id>.
 const TOKEN = /(<[@#][0-9a-zA-Z_-]+>)/;
 
-export function MessageBody({ body }: { body: string }) {
+export function MessageBody({
+  body,
+  // Whether Tab can reach the links here: only in the message list's
+  // current message, so the list stays one Tab stop.
+  tabbable = true,
+}: {
+  body: string;
+  tabbable?: boolean;
+}) {
   const profiles = useChat((state) => state.profiles);
   const channels = useChat((state) => state.channels);
   const basePath = useBasePath();
@@ -48,9 +56,23 @@ export function MessageBody({ body }: { body: string }) {
       <Link
         key={index}
         href={`${basePath}/${channel.clubId}/${channel.id}`}
+        tabIndex={tabbable ? 0 : -1}
         className="font-semibold text-club-ink outline-offset-2 outline-club-ink hover:underline focus-visible:outline-2"
       >
-        #{channel.name}
+        {channel.isPrivate ? (
+          <>
+            <Lock
+              size={14}
+              strokeWidth={1.75}
+              aria-hidden="true"
+              className="mr-0.5 inline align-[-0.125em]"
+            />
+            <span className="sr-only">private </span>
+          </>
+        ) : (
+          "#"
+        )}
+        {channel.name}
       </Link>
     );
   });

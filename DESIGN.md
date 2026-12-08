@@ -439,7 +439,7 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 
 **New messages.** A line with a `tag-new` at its end marks where unread messages start. Jump buttons are pills: `jump-new` while unread messages are out of view, `jump-latest` otherwise.
 
-**Composer.** A `rule-control` border that turns `club-ink` on focus, tool buttons in `ink-2`, and a solid `club` send button.
+**Composer.** A `rule-control` border that turns `club-ink` on focus, tool buttons in `ink-2`, and a solid `club` send button. Typing `@` or `#` opens a suggestion list just above the field: a popover on `ground` with `lg` corners, `elevation-lg` and a 1px `rule` ring, at most six rows of `text-sm` (2.75rem tall on phones, 2.25rem from tablets up), each with a 1.25rem avatar or a `#`. The highlighted row is `card` and semibold.
 
 **The agent.** An agent's avatar is its mark in `club` on an `accent` tile, with an outlined, unfilled `tag-agent` ("AGENT") beside its name; on the club color (the DM list), the tag and its outline are `on-club-muted`. Its approval card has a `rule-strong` border, a `button-primary` naming the action and a `button-secondary` "Not now". Once decided, it folds into one `text-sm` `ink-2` line, with a tick in `club-ink` when it was approved or a cross in `ink-3` when it wasn't. At the monthly cap, the answer is replaced by a card with a `meter-track` filled in `club` and the count ("300 of 300").
 

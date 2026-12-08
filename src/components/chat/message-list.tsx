@@ -1,7 +1,14 @@
 "use client";
 
 import { ArrowDown, CircleAlert } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import type { Message } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
 import { useChat } from "./chat-provider";
@@ -70,6 +77,40 @@ export function MessageList({
   const newest = messages?.at(-1)?.id;
   const oldest = all?.[0]?.id;
   const ready = Boolean(messages && history);
+  // The list is one Tab stop: the message the arrow keys were last on, or
+  // the newest. Every other message is reached with the arrows.
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const tabStop = messages?.some((m) => m.clientId === focusedId)
+    ? focusedId
+    : messages?.at(-1)?.clientId;
+
+  function onKeyDown(event: KeyboardEvent<HTMLOListElement>) {
+    // Only from a message itself, not from a button or link inside one.
+    const row = event.target as HTMLElement;
+    if (!row.matches("[data-message]")) return;
+    if (event.key === "Escape") {
+      document.getElementById(composerId(channelId))?.focus();
+      return;
+    }
+    const rows = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>("[data-message]"),
+    ];
+    const index = rows.indexOf(row);
+    const next =
+      event.key === "ArrowUp"
+        ? rows[index - 1]
+        : event.key === "ArrowDown"
+          ? rows[index + 1]
+          : event.key === "Home"
+            ? rows[0]
+            : event.key === "End"
+              ? rows.at(-1)
+              : undefined;
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    // Stops the keys from scrolling the list as well as moving.
+    event.preventDefault();
+    next?.focus();
+  }
   // The first message from someone else after the read position.
   const firstNew =
     marker && messages
@@ -187,13 +228,23 @@ export function MessageList({
                     ? `This is the start of #${channelName}.`
                     : null}
               </p>
-              <ol aria-label={`Messages in #${channelName}`}>
+              <ol
+                aria-label={`Messages in #${channelName}`}
+                onKeyDown={onKeyDown}
+                onFocus={(event) => {
+                  const id = (event.target as HTMLElement).closest<HTMLElement>(
+                    "[data-message]",
+                  )?.dataset.message;
+                  if (id) setFocusedId(id);
+                }}
+              >
                 {messages.map((message, index) => (
                   <MessageRow
                     key={message.clientId}
                     message={message}
                     previous={messages[index - 1]}
                     firstNew={message.id === firstNew}
+                    tabStop={message.clientId === tabStop}
                   />
                 ))}
               </ol>
@@ -223,11 +274,15 @@ function MessageRow({
   message,
   previous,
   firstNew,
+  tabStop,
 }: {
   message: Message;
   previous?: Message;
   // Whether the "new" line goes above this message.
   firstNew: boolean;
+  // Whether this is the message Tab lands on. Only its own buttons and
+  // links can be tabbed to; the rest wait for the arrow keys to reach them.
+  tabStop: boolean;
 }) {
   const author = useChat((state) => state.profiles[message.authorId]);
   const retryMessage = useChat((state) => state.retryMessage);
@@ -266,13 +321,15 @@ function MessageRow({
         </li>
       )}
       <li
-        className={`group -mx-3 flex gap-3 rounded-md px-3 py-1.5 transition-colors duration-(--motion) ease-out ${
+        data-message={message.clientId}
+        tabIndex={tabStop ? 0 : -1}
+        className={`group -mx-3 flex gap-3 rounded-md px-3 py-1.5 -outline-offset-2 outline-club-ink transition-colors duration-(--motion) ease-out focus-visible:outline-2 ${
           failed ? "bg-danger-tint" : "hover:bg-card"
         } ${grouped ? "" : "mt-2"}`}
       >
         <div className="flex w-8 shrink-0 justify-center tablet:w-10">
           {grouped ? (
-            <span className="pt-1 opacity-0 group-hover:opacity-100">
+            <span className="pt-1 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
               {time}
             </span>
           ) : (
@@ -299,7 +356,7 @@ function MessageRow({
               message.status === "sending" ? "text-ink-3" : "text-ink"
             }`}
           >
-            <MessageBody body={message.body} />
+            <MessageBody body={message.body} tabbable={tabStop} />
             {message.status === "sending" && (
               <span className="text-xs"> Sending…</span>
             )}
@@ -323,6 +380,7 @@ function MessageRow({
                 <button
                   key={label}
                   type="button"
+                  tabIndex={tabStop ? 0 : -1}
                   onClick={() => {
                     act(message.channelId, message.clientId);
                     // The button is about to go: don't leave focus nowhere.
