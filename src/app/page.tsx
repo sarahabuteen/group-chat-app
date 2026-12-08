@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { buttonClass } from "@/components/ui/button";
 import { UsualsMark } from "@/components/usuals-mark";
 
 // Placeholder until the landing page is built (stage 6 in spec/milestones.md).
@@ -11,6 +13,14 @@ export default function Home() {
       <p className="text-base text-ink-2">
         Where your club talks between meet-ups.
       </p>
+      <div className="mt-4 flex gap-3">
+        <Link href="/sign-up" className={buttonClass("primary")}>
+          Sign up
+        </Link>
+        <Link href="/sign-in" className={buttonClass("secondary")}>
+          Sign in
+        </Link>
+      </div>
     </main>
   );
 }

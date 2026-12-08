@@ -1,0 +1,57 @@
+"use client";
+
+import { Lock } from "lucide-react";
+import Link from "next/link";
+import { useBasePath, useChat } from "./chat-provider";
+
+// Mentions are stored as tokens: <@profile id> and <#channel id>.
+const TOKEN = /(<[@#][0-9a-zA-Z_-]+>)/;
+
+export function MessageBody({ body }: { body: string }) {
+  const profiles = useChat((state) => state.profiles);
+  const channels = useChat((state) => state.channels);
+  const basePath = useBasePath();
+
+  return body.split(TOKEN).map((part, index) => {
+    if (!TOKEN.test(part)) return part;
+    const id = part.slice(2, -1);
+
+    if (part[1] === "@") {
+      // The @ and the weight set a mention apart, not the color alone.
+      return (
+        <span
+          key={index}
+          className="rounded-xs bg-mention px-0.5 font-semibold text-ink"
+        >
+          @{profiles[id]?.displayName ?? "former member"}
+        </span>
+      );
+    }
+
+    const channel = channels.find((c) => c.id === id);
+    if (!channel) {
+      // A channel this person can't see has no name here. Channels can't be
+      // deleted yet; when they can, tell the two apart (data/README.md).
+      return (
+        <span key={index} className="font-semibold text-ink-2">
+          <Lock
+            size={14}
+            strokeWidth={1.75}
+            aria-hidden="true"
+            className="mr-0.5 inline align-[-0.125em]"
+          />
+          private channel
+        </span>
+      );
+    }
+    return (
+      <Link
+        key={index}
+        href={`${basePath}/${channel.clubId}/${channel.id}`}
+        className="font-semibold text-club-ink outline-offset-2 outline-club-ink hover:underline focus-visible:outline-2"
+      >
+        #{channel.name}
+      </Link>
+    );
+  });
+}
