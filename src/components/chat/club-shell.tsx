@@ -13,7 +13,15 @@ import { Crest } from "./crest";
 
 // A club's two stored colors; tokens.css derives the rest inside [data-club].
 const clubColors = (club: Club) =>
-  ({ "--club": club.colors.club, "--accent": club.colors.accent }) as CSSProperties;
+  ({
+    "--club": club.colors.club,
+    "--accent": club.colors.accent,
+  }) as CSSProperties;
+
+// A count in a circle. The min-width keeps a changing figure from moving
+// what's beside it.
+const badge =
+  "flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs-strong";
 
 // The layout in DESIGN.md: switcher, channel list, conversation. On phones
 // it's one screen at a time: the list, or the conversation.
@@ -66,6 +74,8 @@ export function ClubShell({ children }: { children: ReactNode }) {
 
 function ClubSwitcher({ currentId }: { currentId: string }) {
   const clubs = useChat((state) => state.clubs);
+  const channels = useChat((state) => state.channels);
+  const unread = useChat((state) => state.unread);
   const basePath = useBasePath();
 
   return (
@@ -81,6 +91,9 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
       <ul className="flex gap-3 tablet:flex-col">
         {clubs.map((club) => {
           const current = club.id === currentId;
+          const hasUnread = channels.some(
+            (c) => c.clubId === club.id && unread[c.id]?.count > 0,
+          );
           return (
             <li key={club.id} className="relative flex">
               {current && (
@@ -91,7 +104,9 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
               )}
               <Link
                 href={`${basePath}/${club.id}`}
-                aria-label={club.name}
+                aria-label={
+                  hasUnread ? `${club.name}, unread messages` : club.name
+                }
                 aria-current={current ? "true" : undefined}
                 data-club={club.colors.pair}
                 style={clubColors(club)}
@@ -99,6 +114,12 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
               >
                 <Crest crest={club.crest} size={22} />
               </Link>
+              {hasUnread && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-1 -right-1 h-3 w-3 rounded-full bg-white ring-2 ring-shell"
+                />
+              )}
             </li>
           );
         })}
@@ -118,6 +139,7 @@ function ChannelList({
   const me = useChat((state) => state.me);
   const guest = useIsGuest();
   const allChannels = useChat((state) => state.channels);
+  const unread = useChat((state) => state.unread);
   const channels = allChannels.filter((c) => c.clubId === club.id);
   const members = club.memberIds.length;
 
@@ -148,6 +170,8 @@ function ChannelList({
           {channels.map((channel) => {
             const current = channel.id === currentChannelId;
             const Icon = channel.isPrivate ? Lock : Hash;
+            const count = unread[channel.id]?.count ?? 0;
+            const mentions = unread[channel.id]?.mentions ?? 0;
             return (
               <li key={channel.id}>
                 <Link
@@ -156,12 +180,42 @@ function ChannelList({
                   className={`flex h-11 items-center gap-2 rounded-sm px-2 text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out focus-visible:outline-2 tablet:h-8 ${
                     current
                       ? "bg-club-active font-semibold text-on-club"
-                      : "hover:bg-club-deep"
+                      : count > 0
+                        ? "font-semibold text-on-club hover:bg-club-deep"
+                        : "hover:bg-club-deep"
                   }`}
                 >
                   <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-                  {channel.isPrivate && <span className="sr-only">private</span>}
-                  <span className="truncate">{channel.name}</span>
+                  {channel.isPrivate && (
+                    <span className="sr-only">private</span>
+                  )}
+                  <span className="min-w-0 flex-1 truncate">
+                    {channel.name}
+                  </span>
+                  {count > 0 && (
+                    <>
+                      <span className="sr-only">
+                        , {count} unread
+                        {mentions > 0 &&
+                          `, ${mentions} ${mentions === 1 ? "mention" : "mentions"}`}
+                      </span>
+                      {/* A mention is the loud one: the accent, and an @. */}
+                      {mentions > 0 && (
+                        <span
+                          aria-hidden="true"
+                          className={`${badge} bg-accent text-on-accent`}
+                        >
+                          @{mentions}
+                        </span>
+                      )}
+                      <span
+                        aria-hidden="true"
+                        className={`${badge} bg-club-deep text-on-club ring-1 ring-on-club-muted`}
+                      >
+                        {count > 99 ? "99+" : count}
+                      </span>
+                    </>
+                  )}
                 </Link>
               </li>
             );
@@ -222,7 +276,10 @@ function MemberList({ club }: { club: Club }) {
   const members = club.memberIds
     .map((id) => profiles[id])
     .filter((profile) => profile !== undefined)
-    .map((profile) => ({ ...profile, presence: presence[profile.id] ?? "offline" }))
+    .map((profile) => ({
+      ...profile,
+      presence: presence[profile.id] ?? "offline",
+    }))
     .sort(
       (a, b) =>
         Number(a.presence === "offline") - Number(b.presence === "offline") ||

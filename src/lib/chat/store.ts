@@ -6,10 +6,14 @@ import type {
   Connection,
   DataSource,
   Message,
+  Page,
   Presence,
   Profile,
+  Unread,
 } from "./types";
 
+// Reads are recorded at most this often per channel.
+const READ_DELAY = 800;
 // A typing event with no follow-up clears itself after this long.
 export const TYPING_SECONDS = 4;
 // Tell the others at most this often while someone keeps typing.
@@ -27,6 +31,20 @@ export type ChatState = {
   channels: Channel[];
   // Per channel, oldest first. Missing until the channel has been opened.
   messages: Record<string, Message[]>;
+  // Per channel, whether older messages are left to load. Missing until
+  // the channel's first page is in.
+  history: Record<string, "more" | "loading" | "done">;
+  // Per joined channel: where this person has read up to, and what's new.
+  unread: Record<string, Unread>;
+  // Per channel, where the "new" line is drawn: the read position when the
+  // channel was opened, so the line stays put while you read past it.
+  markers: Record<string, string | null>;
+  // How many times each channel has been opened, so the view knows to
+  // land again.
+  entries: Record<string, number>;
+  // The channel whose newest message is on screen right now, if any. What
+  // arrives there is read as it lands.
+  reading: string | null;
   // Anyone missing is offline.
   presence: Record<string, Presence>;
   // Per channel, who's typing and when that runs out (a timestamp).
@@ -35,6 +53,12 @@ export type ChatState = {
   // Loads everything and starts the live events. Returns how to stop them.
   start(): () => void;
   openChannel(channelId: string): Promise<void>;
+  // Call when a channel comes on screen: decides where its "new" line goes.
+  enterChannel(channelId: string): void;
+  // Call as the newest message comes into view or leaves it.
+  setReading(channelId: string, reading: boolean): void;
+  // Loads the page before the oldest message here, if there is one.
+  loadOlder(channelId: string): Promise<void>;
   sendMessage(channelId: string, body: string): Promise<void>;
   // For a message that failed to send: try it again, or drop it. A retry
   // keeps the message's client id, so it can only ever arrive once.
@@ -106,6 +130,50 @@ export function createChatStore(source: DataSource) {
       }
     }
 
+    const readTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+    // Marks a channel as read up to its newest message, here at once and
+    // in the source shortly after, so a burst of messages is one write.
+    function markRead(channelId: string) {
+      const state = get();
+      const current = state.unread[channelId];
+      if (!current) return;
+      const newest = state.messages[channelId]?.findLast((m) => !m.status);
+      const lastReadAt =
+        newest && newest.createdAt > current.lastReadAt
+          ? newest.createdAt
+          : current.lastReadAt;
+      if (lastReadAt === current.lastReadAt && current.count === 0) return;
+
+      set({
+        unread: {
+          ...state.unread,
+          [channelId]: { lastReadAt, count: 0, mentions: 0 },
+        },
+      });
+      clearTimeout(readTimers.get(channelId));
+      readTimers.set(
+        channelId,
+        setTimeout(() => {
+          readTimers.delete(channelId);
+          // If this fails, the next read or reconnect puts it right.
+          source
+            .markRead(channelId, get().unread[channelId].lastReadAt)
+            .catch(() => {});
+        }, READ_DELAY),
+      );
+    }
+
+    // The counts as the source has them. The channel being read stays read.
+    async function refreshUnread() {
+      const unread = await source.loadUnread();
+      const reading = get().reading;
+      if (reading && unread[reading])
+        unread[reading] = { ...unread[reading], count: 0, mentions: 0 };
+      set({ unread });
+      if (reading) markRead(reading);
+    }
+
     // Fetches what a channel missed, from a little before its newest
     // confirmed message. The same message arriving twice is one message.
     async function catchUpChannel(channelId: string) {
@@ -135,7 +203,11 @@ export function createChatStore(source: DataSource) {
           ...state.messages,
           [channelId]: (state.messages[channelId] ?? [])
             .filter((m) => m.status)
-            .reduce(upsert, page),
+            .reduce(upsert, page.messages),
+        },
+        history: {
+          ...state.history,
+          [channelId]: page.hasMore ? "more" : "done",
         },
       }));
     }
@@ -143,9 +215,10 @@ export function createChatStore(source: DataSource) {
     // Runs whenever the connection comes up, the first time included:
     // messages can land between loading a channel and joining its topic.
     function catchUp() {
+      refreshUnread().catch(() => {});
       for (const channelId of [...unloaded]) void get().openChannel(channelId);
       for (const channelId of opened)
-        if (get().messages[channelId])
+        if (get().history[channelId])
           // If this fails, the next reconnect tries again.
           catchUpChannel(channelId).catch(() => {});
     }
@@ -158,6 +231,11 @@ export function createChatStore(source: DataSource) {
       clubs: [],
       channels: [],
       messages: {},
+      history: {},
+      unread: {},
+      markers: {},
+      entries: {},
+      reading: null,
       presence: {},
       typing: {},
 
@@ -177,6 +255,7 @@ export function createChatStore(source: DataSource) {
               ),
               clubs: snapshot.clubs,
               channels: snapshot.channels,
+              unread: snapshot.unread,
             });
             disconnect = source.connect(snapshot, {
               onEvent: (event) => get().applyEvent(event),
@@ -215,6 +294,8 @@ export function createChatStore(source: DataSource) {
           disconnect();
           typingTimers.forEach(clearTimeout);
           typingTimers.clear();
+          readTimers.forEach(clearTimeout);
+          readTimers.clear();
         };
       },
 
@@ -222,9 +303,9 @@ export function createChatStore(source: DataSource) {
         if (opened.has(channelId)) return;
         opened.add(channelId);
         unloaded.delete(channelId);
-        let loaded: Message[];
+        let page: Page;
         try {
-          loaded = await source.loadMessages(channelId);
+          page = await source.loadMessages(channelId);
         } catch {
           // Most likely offline: catchUp opens it again once connected.
           opened.delete(channelId);
@@ -237,10 +318,66 @@ export function createChatStore(source: DataSource) {
             // Keep anything that arrived while the history was loading.
             [channelId]: (state.messages[channelId] ?? []).reduce(
               upsert,
-              loaded,
+              page.messages,
             ),
           },
+          history: {
+            ...state.history,
+            [channelId]: page.hasMore ? "more" : "done",
+          },
         }));
+      },
+
+      enterChannel(channelId) {
+        set((state) => {
+          const unread = state.unread[channelId];
+          return {
+            markers: {
+              ...state.markers,
+              [channelId]: unread?.count ? unread.lastReadAt : null,
+            },
+            entries: {
+              ...state.entries,
+              [channelId]: (state.entries[channelId] ?? 0) + 1,
+            },
+          };
+        });
+      },
+
+      setReading(channelId, reading) {
+        if (reading) {
+          if (get().reading !== channelId) set({ reading: channelId });
+          markRead(channelId);
+        } else if (get().reading === channelId) set({ reading: null });
+      },
+
+      async loadOlder(channelId) {
+        if (get().history[channelId] !== "more") return;
+        // Count back from the oldest message the server knows about.
+        const oldest = get().messages[channelId]?.find((m) => !m.status);
+        if (!oldest) return;
+        const mark = (value: ChatState["history"][string]) =>
+          set((state) => ({
+            history: { ...state.history, [channelId]: value },
+          }));
+
+        mark("loading");
+        try {
+          const page = await source.loadMessages(channelId, oldest);
+          set((state) => ({
+            messages: {
+              ...state.messages,
+              [channelId]: page.messages.reduce(
+                upsert,
+                state.messages[channelId] ?? [],
+              ),
+            },
+          }));
+          mark(page.hasMore ? "more" : "done");
+        } catch {
+          // Scrolling up again tries again.
+          mark("more");
+        }
       },
 
       async sendMessage(channelId, body) {
@@ -302,7 +439,40 @@ export function createChatStore(source: DataSource) {
               (m) => m.clientId === message.clientId && !m.status,
             );
             if (message.status && confirmed) return state;
+
+            // Someone else's new message in the channel, not one already
+            // here: it's unread, unless it's being read as it lands.
+            const unread = state.unread[message.channelId];
+            const counts =
+              unread &&
+              !message.status &&
+              !message.parentId &&
+              message.authorId !== state.me?.id &&
+              message.createdAt > unread.lastReadAt &&
+              state.reading !== message.channelId &&
+              !list.some((m) => m.id === message.id);
+            const mentioned =
+              counts && message.body.includes(`<@${state.me?.id}>`);
+
             return {
+              unread: counts
+                ? {
+                    ...state.unread,
+                    [message.channelId]: {
+                      ...unread,
+                      count: unread.count + 1,
+                      mentions: unread.mentions + (mentioned ? 1 : 0),
+                    },
+                  }
+                : state.unread,
+              // The first unread message in an open channel gets the line.
+              markers:
+                counts && unread.count === 0
+                  ? {
+                      ...state.markers,
+                      [message.channelId]: unread.lastReadAt,
+                    }
+                  : state.markers,
               messages: {
                 ...state.messages,
                 [message.channelId]: upsert(list, message),
@@ -315,6 +485,16 @@ export function createChatStore(source: DataSource) {
               ),
             };
           });
+          if (get().reading === message.channelId) markRead(message.channelId);
+          return;
+        }
+
+        // Read on another device (or the echo of a read here): take the
+        // source's counts if it's ahead of this tab.
+        if (event.type === "read") {
+          const current = get().unread[event.channelId];
+          if (current && event.lastReadAt > current.lastReadAt)
+            refreshUnread().catch(() => {});
           return;
         }
 

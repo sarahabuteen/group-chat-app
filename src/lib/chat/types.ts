@@ -40,11 +40,36 @@ export type Message = {
   status?: "sending" | "failed";
 };
 
+// How many messages load at a time.
+export const PAGE_SIZE = 50;
+
+// Where a page of history ends: a message's time, with its id to tell
+// apart messages sent in the same millisecond. Ids aren't in time order.
+export type Cursor = Pick<Message, "createdAt" | "id">;
+
+export type Page = {
+  messages: Message[];
+  // Whether there's anything older still to load.
+  hasMore: boolean;
+};
+
+// Where one person stands in one channel. Thread replies and their own
+// messages don't count.
+export type Unread = {
+  // Everything up to here has been read.
+  lastReadAt: string;
+  count: number;
+  // How many of those mention this person.
+  mentions: number;
+};
+
 export type Snapshot = {
   me: Profile;
   profiles: Profile[];
   clubs: Club[];
   channels: Channel[];
+  // By channel id, for the channels this person is in.
+  unread: Record<string, Unread>;
 };
 
 export type NewMessage = {
@@ -59,6 +84,8 @@ export type NewMessage = {
 export type ChatEvent =
   | { type: "message"; message: Message }
   | { type: "presence"; profileId: string; presence: Presence }
+  // This person read a channel up to here, on this device or another.
+  | { type: "read"; channelId: string; lastReadAt: string }
   // Someone is typing, for this many seconds unless more arrives. Zero
   // means they stopped.
   | { type: "typing"; channelId: string; profileId: string; seconds: number };
@@ -78,13 +105,21 @@ export type LiveHandlers = {
 // Data Layer). Components only ever talk to the store, never to a source.
 export type DataSource = {
   load(): Promise<Snapshot>;
-  // The newest messages in a channel, oldest first.
-  loadMessages(channelId: string): Promise<Message[]>;
+  // A page of a channel's messages, oldest first: the newest page, or the
+  // one just before a message already loaded.
+  loadMessages(channelId: string, before?: Cursor): Promise<Page>;
   // A channel's messages from a moment on, oldest first, for catching up
   // after a dropped connection. Null when there are too many to be sure of
   // having them all: load the channel afresh instead.
-  loadMessagesSince(channelId: string, since: string): Promise<Message[] | null>;
+  loadMessagesSince(
+    channelId: string,
+    since: string,
+  ): Promise<Message[] | null>;
   sendMessage(message: NewMessage, authorId: string): Promise<Message>;
+  // The unread counts again, after a reconnect or a read somewhere else.
+  loadUnread(): Promise<Record<string, Unread>>;
+  // Records that this person has read a channel up to a moment.
+  markRead(channelId: string, lastReadAt: string): Promise<void>;
   // Starts the live events for everything in the snapshot. Returns how to
   // stop them.
   connect(snapshot: Snapshot, handlers: LiveHandlers): () => void;

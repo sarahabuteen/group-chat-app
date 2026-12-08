@@ -24,6 +24,16 @@ export function Conversation({
     state.channels.find((c) => c.id === channelId && c.clubId === clubId),
   );
   const openChannel = useChat((state) => state.openChannel);
+  // What's waiting in the club's other channels, for the way back on phones.
+  const elsewhere = useChat((state) =>
+    state.channels.reduce(
+      (sum, c) =>
+        c.clubId === clubId && c.id !== channelId
+          ? sum + (state.unread[c.id]?.count ?? 0)
+          : sum,
+      0,
+    ),
+  );
 
   useEffect(() => {
     if (channel) void openChannel(channel.id);
@@ -53,10 +63,22 @@ export function Conversation({
       <header className="flex min-h-14 shrink-0 items-center gap-2 bg-club px-2 text-on-club tablet:min-h-0 tablet:items-baseline tablet:gap-3 tablet:border-b tablet:border-rule tablet:bg-ground tablet:px-6 tablet:py-4 tablet:text-ink desktop:px-8">
         <Link
           href={`${basePath}/${clubId}`}
-          aria-label="Back to channels"
-          className="flex h-11 w-11 items-center justify-center rounded-sm outline-offset-2 outline-accent focus-visible:outline-2 tablet:hidden"
+          aria-label={
+            elsewhere > 0
+              ? `Back to channels, ${elsewhere} unread`
+              : "Back to channels"
+          }
+          className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-sm pr-1 outline-offset-2 outline-accent focus-visible:outline-2 tablet:hidden"
         >
           <ChevronLeft size={24} strokeWidth={1.75} aria-hidden="true" />
+          {elsewhere > 0 && (
+            <span
+              aria-hidden="true"
+              className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs-strong text-on-accent"
+            >
+              {elsewhere > 99 ? "99+" : elsewhere}
+            </span>
+          )}
         </Link>
         <h1 className="flex min-w-0 items-center gap-1.5 font-display text-[1.5rem] leading-[1.3] font-bold tablet:text-[1.875rem] desktop:text-display-lg">
           <Icon

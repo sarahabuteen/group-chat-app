@@ -1,7 +1,7 @@
 "use client";
 
-import { CircleAlert } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { ArrowDown, CircleAlert } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { Message } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
 import { useChat } from "./chat-provider";
@@ -10,6 +10,10 @@ import { MessageBody } from "./message-body";
 const GROUP_WINDOW = 5 * 60 * 1000;
 // How close to the bottom still counts as reading the newest messages.
 const NEAR_BOTTOM = 120;
+// How close to the top starts loading the page before.
+const NEAR_TOP = 400;
+// The space left above the "new" line when a channel opens on it.
+const NEW_LINE_GAP = 48;
 
 const clock = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
@@ -44,12 +48,73 @@ export function MessageList({
   channelName: string;
 }) {
   const all = useChat((state) => state.messages[channelId]);
+  const history = useChat((state) => state.history[channelId]);
+  const loadOlder = useChat((state) => state.loadOlder);
+  const enterChannel = useChat((state) => state.enterChannel);
+  const setReading = useChat((state) => state.setReading);
+  const myId = useChat((state) => state.me?.id);
+  // Where the "new" line goes, and how many times this channel has come on
+  // screen (each time, the view lands again).
+  const marker = useChat((state) => state.markers[channelId]);
+  const entry = useChat((state) => state.entries[channelId]);
+  const unread = useChat((state) => state.unread[channelId]?.count ?? 0);
+  const reading = useChat((state) => state.reading === channelId);
   const scroller = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
+  // The list's height the last time it was drawn, to hold the reader's
+  // place when older messages are added above them.
+  const lastHeight = useRef(0);
 
   // Thread replies stay out of the channel until threads are built (stage 4).
   const messages = all?.filter((m) => !m.parentId);
   const newest = messages?.at(-1)?.id;
+  const oldest = all?.[0]?.id;
+  const ready = Boolean(messages && history);
+  // The first message from someone else after the read position.
+  const firstNew =
+    marker && messages
+      ? messages.find(
+          (m) => m.createdAt > marker && m.authorId !== myId && !m.status,
+        )?.id
+      : undefined;
+
+  // Tells the store whether the newest message is on screen in a tab
+  // someone can see. That's what counts as having read the channel.
+  const sync = useCallback(() => {
+    const element = scroller.current;
+    if (!element || !ready) return;
+    nearBottom.current =
+      element.scrollHeight - element.scrollTop - element.clientHeight <
+      NEAR_BOTTOM;
+    setReading(
+      channelId,
+      nearBottom.current && document.visibilityState === "visible",
+    );
+  }, [channelId, ready, setReading]);
+
+  // Coming on screen (Next.js keeps a channel you've left mounted, hidden).
+  useEffect(() => {
+    enterChannel(channelId);
+    return () => setReading(channelId, false);
+  }, [channelId, enterChannel, setReading]);
+
+  useEffect(() => {
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, [sync]);
+
+  // Older messages arrived above: stay at the bottom if that's where the
+  // reader is, or else move down by as much as was added, so what was on
+  // screen stays exactly where it was.
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    if (nearBottom.current) element.scrollTop = element.scrollHeight;
+    else element.scrollTop += element.scrollHeight - lastHeight.current;
+    // Near the top with more to load (always true of a channel shorter
+    // than the screen): fetch the page before.
+    if (element.scrollTop < NEAR_TOP) void loadOlder(channelId);
+  }, [oldest, channelId, loadOlder]);
 
   // Land on the newest message, and stay there as more arrive, unless the
   // reader has scrolled up: then nothing moves under them.
@@ -62,47 +127,107 @@ export function MessageList({
     nearBottom.current = true;
   }, [channelId]);
 
+  // Each time the channel comes on screen: land on the newest message,
+  // unless that would skip past unread ones. Then start at the "new" line.
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element || !ready || !entry) return;
+    const line = element.querySelector<HTMLElement>("[data-new-line]");
+    element.scrollTop = line
+      ? element.scrollTop +
+        line.getBoundingClientRect().top -
+        element.getBoundingClientRect().top -
+        NEW_LINE_GAP
+      : element.scrollHeight;
+    sync();
+  }, [entry, ready, sync]);
+
+  useLayoutEffect(() => {
+    if (scroller.current) lastHeight.current = scroller.current.scrollHeight;
+  });
+
+  function jumpToLatest() {
+    const element = scroller.current;
+    if (!element) return;
+    element.scrollTo({
+      top: element.scrollHeight,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
+    // The button goes once you're there: don't leave focus nowhere.
+    document.getElementById(composerId(channelId))?.focus();
+  }
+
   return (
-    <div
-      ref={scroller}
-      onScroll={(event) => {
-        const el = event.currentTarget;
-        nearBottom.current =
-          el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
-      }}
-      className="min-h-0 flex-1 overflow-y-auto px-4 py-4 tablet:px-6 desktop:px-8"
-    >
-      <div className="mx-auto flex min-h-full max-w-log flex-col justify-end">
-        {!messages ? (
-          <p className="py-6 text-center text-sm text-ink-3">
-            Loading messages…
-          </p>
-        ) : messages.length === 0 ? (
-          <p className="py-6 text-center text-base text-ink-2">
-            This is the start of #{channelName}.
-          </p>
-        ) : (
-          <ol aria-label={`Messages in #${channelName}`}>
-            {messages.map((message, index) => (
-              <MessageRow
-                key={message.clientId}
-                message={message}
-                previous={messages[index - 1]}
-              />
-            ))}
-          </ol>
-        )}
+    <>
+      <div
+        ref={scroller}
+        onScroll={(event) => {
+          sync();
+          if (event.currentTarget.scrollTop < NEAR_TOP)
+            void loadOlder(channelId);
+        }}
+        // The browser's own scroll anchoring is off: the place is held above,
+        // the same way in every browser.
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-4 [overflow-anchor:none] tablet:px-6 desktop:px-8"
+      >
+        <div className="mx-auto flex min-h-full max-w-log flex-col justify-end">
+          {!messages || !history ? (
+            <p className="py-6 text-center text-sm text-ink-3">
+              Loading messages…
+            </p>
+          ) : (
+            <>
+              {/* Always the same height, so it never moves the messages. */}
+              <p className="flex h-10 shrink-0 items-center justify-center text-sm text-ink-3">
+                {history === "loading"
+                  ? "Loading earlier messages…"
+                  : history === "done"
+                    ? `This is the start of #${channelName}.`
+                    : null}
+              </p>
+              <ol aria-label={`Messages in #${channelName}`}>
+                {messages.map((message, index) => (
+                  <MessageRow
+                    key={message.clientId}
+                    message={message}
+                    previous={messages[index - 1]}
+                    firstNew={message.id === firstNew}
+                  />
+                ))}
+              </ol>
+            </>
+          )}
+        </div>
       </div>
-    </div>
+      {ready && !reading && (
+        <button
+          type="button"
+          onClick={jumpToLatest}
+          className={`absolute bottom-3 left-1/2 z-10 flex h-11 -translate-x-1/2 items-center gap-1.5 rounded-full px-3.5 text-sm-strong whitespace-nowrap shadow-md outline-offset-2 outline-club-ink focus-visible:outline-2 tablet:h-[2.125rem] ${
+            unread > 0 ? "bg-accent text-on-accent" : "bg-club text-on-club"
+          }`}
+        >
+          <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
+          {unread > 0
+            ? `${unread} new ${unread === 1 ? "message" : "messages"}`
+            : "Jump to latest"}
+        </button>
+      )}
+    </>
   );
 }
 
 function MessageRow({
   message,
   previous,
+  firstNew,
 }: {
   message: Message;
   previous?: Message;
+  // Whether the "new" line goes above this message.
+  firstNew: boolean;
 }) {
   const author = useChat((state) => state.profiles[message.authorId]);
   const retryMessage = useChat((state) => state.retryMessage);
@@ -115,6 +240,7 @@ function MessageRow({
   // Grouped under one name: same person, same day, within five minutes.
   const grouped =
     !newDay &&
+    !firstNew &&
     previous.authorId === message.authorId &&
     sent.getTime() - before.getTime() < GROUP_WINDOW;
 
@@ -131,6 +257,14 @@ function MessageRow({
   return (
     <>
       {newDay && <DaySeparator date={sent} />}
+      {firstNew && (
+        <li data-new-line className="flex items-center gap-2 pt-3 pb-1">
+          <span aria-hidden="true" className="h-0.5 flex-1 bg-accent" />
+          <span className="rounded-xs bg-accent px-1.5 py-0.5 font-display text-display-2xs text-on-accent uppercase">
+            New<span className="sr-only"> messages</span>
+          </span>
+        </li>
+      )}
       <li
         className={`group -mx-3 flex gap-3 rounded-md px-3 py-1.5 transition-colors duration-(--motion) ease-out ${
           failed ? "bg-danger-tint" : "hover:bg-card"

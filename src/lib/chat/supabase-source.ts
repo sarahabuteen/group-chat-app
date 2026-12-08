@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/client";
 import type { Tables } from "@/lib/supabase/database.types";
 import { TYPING_SECONDS } from "./store";
+import { PAGE_SIZE } from "./types";
 import type {
   Channel,
   Club,
@@ -8,9 +9,9 @@ import type {
   DataSource,
   Message,
   Profile,
+  Unread,
 } from "./types";
 
-const PAGE_SIZE = 50;
 // The most a catch-up fetches before giving up and reloading the channel.
 const CATCH_UP_LIMIT = 100;
 const UNIQUE_VIOLATION = "23505";
@@ -51,6 +52,20 @@ function unwrap<T>(result: { data: T | null; error: unknown }): T {
 export function createSupabaseSource(): DataSource {
   const supabase = createClient();
   // The live topic of each channel this person is in, once connected.
+  async function loadUnread() {
+    const rows = unwrap(await supabase.rpc("unread_counts"));
+    return Object.fromEntries(
+      rows.map((row): [string, Unread] => [
+        row.channel_id,
+        {
+          lastReadAt: iso(row.last_read_at),
+          count: row.unread,
+          mentions: row.mentions,
+        },
+      ]),
+    );
+  }
+
   const topics = new Map<string, ReturnType<typeof supabase.channel>>();
 
   return {
@@ -60,72 +75,80 @@ export function createSupabaseSource(): DataSource {
       if (!userId) throw new Error("Not signed in");
 
       const [profiles, clubs, clubMembers, channels] = await Promise.all([
-        supabase.from("profiles").select("id, user_id, display_name, avatar_seed"),
+        supabase
+          .from("profiles")
+          .select("id, user_id, display_name, avatar_seed"),
         supabase.from("clubs").select("*").order("created_at"),
         supabase.from("club_members").select("club_id, profile_id"),
         supabase.from("channels").select("*").order("name"),
-      ]).then((results) => [
-        unwrap(results[0]),
-        unwrap(results[1]),
-        unwrap(results[2]),
-        unwrap(results[3]),
-      ] as const);
+      ]).then(
+        (results) =>
+          [
+            unwrap(results[0]),
+            unwrap(results[1]),
+            unwrap(results[2]),
+            unwrap(results[3]),
+          ] as const,
+      );
 
       const mine = profiles.find((p) => p.user_id === userId);
       if (!mine) throw new Error("No profile");
 
-      const joined = new Set(
-        unwrap(
-          await supabase
-            .from("channel_members")
-            .select("channel_id")
-            .eq("profile_id", mine.id),
-        ).map((row) => row.channel_id),
-      );
+      // One row for every channel this person is in.
+      const unread = await loadUnread();
+      const joined = new Set(Object.keys(unread));
 
       return {
         me: toProfile(mine),
         profiles: profiles.map(toProfile),
-        clubs: clubs.map(
-          (club): Club => ({
-            id: club.id,
-            name: club.name,
-            description: club.description,
-            crest: club.crest,
-            colors: {
-              pair: club.color_pair,
-              club: club.club_color,
-              accent: club.accent_color,
-            },
-            memberIds: clubMembers
-              .filter((m) => m.club_id === club.id)
-              .map((m) => m.profile_id),
-          }),
-        ),
-        channels: channels.map(
-          (channel): Channel => ({
-            id: channel.id,
-            clubId: channel.club_id,
-            name: channel.name,
-            topic: channel.topic,
-            isPrivate: channel.is_private,
-            isMember: joined.has(channel.id),
-          }),
-        ),
+        clubs: clubs.map((club): Club => ({
+          id: club.id,
+          name: club.name,
+          description: club.description,
+          crest: club.crest,
+          colors: {
+            pair: club.color_pair,
+            club: club.club_color,
+            accent: club.accent_color,
+          },
+          memberIds: clubMembers
+            .filter((m) => m.club_id === club.id)
+            .map((m) => m.profile_id),
+        })),
+        channels: channels.map((channel): Channel => ({
+          id: channel.id,
+          clubId: channel.club_id,
+          name: channel.name,
+          topic: channel.topic,
+          isPrivate: channel.is_private,
+          isMember: joined.has(channel.id),
+        })),
+        unread,
       };
     },
 
-    async loadMessages(channelId) {
+    async loadMessages(channelId, before) {
+      let query = supabase
+        .from("messages")
+        .select("*")
+        .eq("channel_id", channelId);
+      // Strictly older than the cursor: an earlier time, or the same time
+      // and a smaller id.
+      if (before)
+        query = query.or(
+          `created_at.lt.${before.createdAt},and(created_at.eq.${before.createdAt},id.lt.${before.id})`,
+        );
+      // One more than a page, to know whether anything older is left.
       const rows = unwrap(
-        await supabase
-          .from("messages")
-          .select("*")
-          .eq("channel_id", channelId)
+        await query
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
-          .limit(PAGE_SIZE),
+          .limit(PAGE_SIZE + 1),
       );
-      return rows.map(toMessage).reverse();
+      return {
+        messages: rows.slice(0, PAGE_SIZE).map(toMessage).reverse(),
+        hasMore: rows.length > PAGE_SIZE,
+      };
     },
 
     async loadMessagesSince(channelId, since) {
@@ -140,6 +163,17 @@ export function createSupabaseSource(): DataSource {
           .limit(CATCH_UP_LIMIT + 1),
       );
       return rows.length > CATCH_UP_LIMIT ? null : rows.map(toMessage);
+    },
+
+    loadUnread,
+
+    async markRead(channelId, lastReadAt) {
+      unwrap(
+        await supabase.rpc("mark_read", {
+          channel: channelId,
+          read_at: lastReadAt,
+        }),
+      );
     },
 
     async sendMessage({ channelId, body, clientId, parentId }, authorId) {
@@ -221,7 +255,10 @@ export function createSupabaseSource(): DataSource {
             .channel(name, { config: { private: true } })
             .on("broadcast", { event: "INSERT" }, ({ payload }) => {
               if (payload?.record?.id)
-                onEvent({ type: "message", message: toMessage(payload.record) });
+                onEvent({
+                  type: "message",
+                  message: toMessage(payload.record),
+                });
             })
             // The sender names themself here, so treat it as a hint, never
             // as proof of who's there.
@@ -238,6 +275,27 @@ export function createSupabaseSource(): DataSource {
           topics.set(channel.id, topic);
         }
 
+        // This person's own topic: what they read on another device.
+        const mine = `user:${snapshot.me.id}`;
+        joined.set(mine, false);
+        topics.set(
+          mine,
+          supabase
+            .channel(mine, { config: { private: true } })
+            .on("broadcast", { event: "read" }, ({ payload }) => {
+              if (
+                typeof payload?.channelId === "string" &&
+                typeof payload?.lastReadAt === "string"
+              )
+                onEvent({
+                  type: "read",
+                  channelId: payload.channelId,
+                  lastReadAt: iso(payload.lastReadAt),
+                });
+            })
+            .subscribe((status) => report(mine, status)),
+        );
+
         for (const club of snapshot.clubs) {
           const name = `club:${club.id}`;
           joined.set(name, false);
@@ -251,10 +309,18 @@ export function createSupabaseSource(): DataSource {
               const now = new Set(Object.keys(topic.presenceState()));
               for (const id of now)
                 if (!seen.has(id))
-                  onEvent({ type: "presence", profileId: id, presence: "online" });
+                  onEvent({
+                    type: "presence",
+                    profileId: id,
+                    presence: "online",
+                  });
               for (const id of seen)
                 if (!now.has(id))
-                  onEvent({ type: "presence", profileId: id, presence: "offline" });
+                  onEvent({
+                    type: "presence",
+                    profileId: id,
+                    presence: "offline",
+                  });
               seen.clear();
               now.forEach((id) => seen.add(id));
             })
