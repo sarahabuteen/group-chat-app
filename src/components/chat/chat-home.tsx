@@ -3,12 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { signOut } from "@/app/(auth)/actions";
-import { useChat } from "@/components/chat/chat-provider";
+import { useBasePath, useChat } from "@/components/chat/chat-provider";
 import { Button } from "@/components/ui/button";
 
 // Opens straight into a conversation: the first channel of the first club.
 export function ChatHome() {
   const router = useRouter();
+  const basePath = useBasePath();
   const me = useChat((state) => state.me);
   const club = useChat((state) => state.clubs[0]);
   const channel = useChat((state) =>
@@ -18,9 +19,11 @@ export function ChatHome() {
   useEffect(() => {
     if (club)
       router.replace(
-        channel ? `/app/${club.id}/${channel.id}` : `/app/${club.id}`,
+        channel
+          ? `${basePath}/${club.id}/${channel.id}`
+          : `${basePath}/${club.id}`,
       );
-  }, [club, channel, router]);
+  }, [club, channel, router, basePath]);
 
   if (club) return null;
 

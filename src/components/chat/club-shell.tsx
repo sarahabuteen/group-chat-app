@@ -8,7 +8,7 @@ import { signOut } from "@/app/(auth)/actions";
 import { UsualsMark } from "@/components/usuals-mark";
 import type { Club, Presence } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
-import { useBasePath, useChat } from "./chat-provider";
+import { useBasePath, useChat, useIsGuest } from "./chat-provider";
 import { Crest } from "./crest";
 
 // A club's two stored colors; tokens.css derives the rest inside [data-club].
@@ -116,6 +116,7 @@ function ChannelList({
 }) {
   const basePath = useBasePath();
   const me = useChat((state) => state.me);
+  const guest = useIsGuest();
   const allChannels = useChat((state) => state.channels);
   const channels = allChannels.filter((c) => c.clubId === club.id);
   const members = club.memberIds.length;
@@ -173,19 +174,39 @@ function ChannelList({
       {me && (
         <footer className="flex items-center gap-3 border-t border-club-active px-4 py-3">
           <Avatar seed={me.avatarSeed} className="h-8 w-8" />
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-on-club">
-            {me.displayName}
-          </span>
-          <form action={signOut}>
-            <button
-              type="submit"
-              aria-label="Sign out"
-              title="Sign out"
-              className="flex h-11 w-11 items-center justify-center rounded-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep hover:text-on-club focus-visible:outline-2 tablet:h-9 tablet:w-9"
-            >
-              <LogOut size={20} strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          </form>
+          {guest ? (
+            <>
+              {/* Always on screen: this is a guest view, and it isn't kept. */}
+              <p className="min-w-0 flex-1 text-xs">
+                <span className="block truncate text-sm font-semibold text-on-club">
+                  {me.displayName}
+                </span>
+                Nothing here is saved
+              </p>
+              <Link
+                href="/sign-up"
+                className="flex h-11 shrink-0 items-center rounded-sm px-3 text-sm font-semibold text-on-club underline underline-offset-2 outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep focus-visible:outline-2 tablet:h-9"
+              >
+                Sign up
+              </Link>
+            </>
+          ) : (
+            <>
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-on-club">
+                {me.displayName}
+              </span>
+              <form action={signOut}>
+                <button
+                  type="submit"
+                  aria-label="Sign out"
+                  title="Sign out"
+                  className="flex h-11 w-11 items-center justify-center rounded-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep hover:text-on-club focus-visible:outline-2 tablet:h-9 tablet:w-9"
+                >
+                  <LogOut size={20} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </form>
+            </>
+          )}
         </footer>
       )}
     </div>

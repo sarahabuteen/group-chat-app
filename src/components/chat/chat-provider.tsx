@@ -19,6 +19,9 @@ type ChatContextValue = {
   store: ChatStore;
   // Where this chat lives: "/app" for members, "/guest" for guests.
   basePath: string;
+  // A guest's chat lives in the tab: nothing is saved, and there's no
+  // account to sign out of.
+  guest: boolean;
 };
 
 const ChatContext = createContext<ChatContextValue | null>(null);
@@ -26,15 +29,18 @@ const ChatContext = createContext<ChatContextValue | null>(null);
 export function ChatProvider({
   createSource,
   basePath,
+  guest = false,
   children,
 }: {
   createSource: () => DataSource;
   basePath: string;
+  guest?: boolean;
   children: ReactNode;
 }) {
   const [value] = useState(() => ({
     store: createChatStore(createSource()),
     basePath,
+    guest,
   }));
 
   useEffect(() => value.store.getState().start(), [value]);
@@ -54,4 +60,8 @@ export function useChat<T>(selector: (state: ChatState) => T) {
 
 export function useBasePath() {
   return useChatContext().basePath;
+}
+
+export function useIsGuest() {
+  return useChatContext().guest;
 }
