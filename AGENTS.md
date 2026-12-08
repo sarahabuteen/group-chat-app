@@ -43,12 +43,15 @@ If there's no `DESIGN.md`, the developer is starting their own design: work from
 - **Before building a feature,** read its section in `spec/core-requirements.md` and the matching parts of `guidance/patterns.md` and `guidance/accessibility.md`, `data/README.md` for anything that touches the sample data or the script, and the sections of `spec/technical-requirements.md` it touches. On the frontend-only path, `spec/frontend-only.md` wins where it differs.
 - **Scaffolding:** generators refuse this non-empty folder or offer to overwrite its files. Scaffold elsewhere and merge in, keeping this file, `CLAUDE.md`, `DESIGN.md` and `README.md`; add the scaffold's `.gitignore` lines to this folder's, and if it made its own `AGENTS.md`, its lines to this file, rather than replacing them. Delete the scaffold's own `body` and `:root` color and font rules, which override the starter's. If it imports Tailwind, import `starter/tailwind.css` in its place, which imports Tailwind itself. Never scaffold the app into a subfolder; a separate real-time server can have its own folder, such as `server/`.
 - **Stack:** Next.js 16 (App Router, TypeScript, `src/`), Tailwind CSS v4 and Supabase (Postgres, Auth, Realtime, Storage). `src/app/globals.css` imports `starter/tailwind.css` from where it is. Supabase clients are in `src/lib/supabase/`: `client.ts` for client components, `server.ts` for server code, and `proxy.ts` for the session refresh that `src/proxy.ts` runs. Environment variables are listed in `.env.example`.
+- **Chat architecture:** the chat is a client app. Components read from one store (`src/lib/chat/store.ts`) through `useChat`, and never call Supabase directly. The store talks to a `DataSource` (`src/lib/chat/types.ts`): `supabase-source.ts` for members; guests get an in-browser source behind the same interface. Everything live (real-time events, the guest script, your own confirmed sends) enters through the store's `applyEvent`. Chat components are in `src/components/chat/`, and take their base path (`/app` or `/guest`) from `useBasePath`. After a schema change, regenerate types: `npx supabase gen types typescript --linked > src/lib/supabase/database.types.ts`.
 - **Commands:**
   - Install: `npm install`
   - Dev: `npm run dev`
   - Build: `npm run build`
   - Lint: `npm run lint`
   - Types: `npx next typegen && npx tsc --noEmit`
+  - Migrations: add SQL files to `supabase/migrations/`, then `npx supabase db push --remote` (the project is linked)
+  - Seed: `node scripts/seed.mjs > seed.sql`, then `npx supabase db query --remote -f seed.sql` (safe to run twice; don't commit `seed.sql`)
   - Test: none yet. Add the command here when a test runner is chosen.
 
 Encourage documenting significant design and product choices in the README.

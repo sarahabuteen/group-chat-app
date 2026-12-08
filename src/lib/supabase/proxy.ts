@@ -28,8 +28,32 @@ export async function updateSession(request: NextRequest) {
   });
 
   // Don't run code between createServerClient and getClaims: it's what
-  // refreshes the token. Redirects for protected routes go after it (Core #1).
-  await supabase.auth.getClaims();
+  // refreshes the token.
+  const { data } = await supabase.auth.getClaims();
+  const signedIn = Boolean(data?.claims?.sub);
+  const { pathname } = request.nextUrl;
+
+  // A first check, for a fast redirect. The real protection is the session
+  // read on each page and row-level security in the database.
+  const isProtected = PROTECTED.some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`),
+  );
+  if (isProtected && !signedIn) return redirectTo("/sign-in", request, response);
+  if (AUTH_PAGES.includes(pathname) && signedIn)
+    return redirectTo("/app", request, response);
 
   return response;
+}
+
+const PROTECTED = ["/app"];
+const AUTH_PAGES = ["/sign-in", "/sign-up"];
+
+// Carries over any refreshed session cookies, so they aren't lost.
+function redirectTo(path: string, request: NextRequest, from: NextResponse) {
+  const url = request.nextUrl.clone();
+  url.pathname = path;
+  url.search = "";
+  const redirect = NextResponse.redirect(url);
+  from.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+  return redirect;
 }

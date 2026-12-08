@@ -1,0 +1,191 @@
+"use client";
+
+import { Hash, Lock, LogOut } from "lucide-react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import type { CSSProperties, ReactNode } from "react";
+import { signOut } from "@/app/(auth)/actions";
+import { UsualsMark } from "@/components/usuals-mark";
+import type { Club } from "@/lib/chat/types";
+import { Avatar } from "./avatar";
+import { useBasePath, useChat } from "./chat-provider";
+import { Crest } from "./crest";
+
+// A club's two stored colors; tokens.css derives the rest inside [data-club].
+const clubColors = (club: Club) =>
+  ({ "--club": club.colors.club, "--accent": club.colors.accent }) as CSSProperties;
+
+// The layout in DESIGN.md: switcher, channel list, conversation. On phones
+// it's one screen at a time: the list, or the conversation.
+export function ClubShell({ children }: { children: ReactNode }) {
+  const { clubId, channelId } = useParams<{
+    clubId: string;
+    channelId?: string;
+  }>();
+  const basePath = useBasePath();
+  const club = useChat((state) => state.clubs.find((c) => c.id === clubId));
+
+  if (!club) {
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 p-4 text-center">
+        <p className="text-base text-ink">
+          This club doesn&apos;t exist, or you&apos;re not in it.
+        </p>
+        <Link
+          href={basePath}
+          className="font-semibold text-club-ink underline underline-offset-2"
+        >
+          Back to your clubs
+        </Link>
+      </main>
+    );
+  }
+
+  const inConversation = Boolean(channelId);
+
+  return (
+    <div
+      data-club={club.colors.pair}
+      style={clubColors(club)}
+      className="flex h-dvh flex-col bg-ground tablet:flex-row"
+    >
+      <div
+        className={`min-h-0 flex-1 flex-col tablet:flex tablet:flex-none tablet:flex-row ${inConversation ? "hidden" : "flex"}`}
+      >
+        <ClubSwitcher currentId={club.id} />
+        <ChannelList club={club} currentChannelId={channelId} />
+      </div>
+      <div
+        className={`min-h-0 min-w-0 flex-1 flex-col tablet:flex ${inConversation ? "flex" : "hidden"}`}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function ClubSwitcher({ currentId }: { currentId: string }) {
+  const clubs = useChat((state) => state.clubs);
+  const basePath = useBasePath();
+
+  return (
+    <nav
+      aria-label="Your clubs"
+      className="flex shrink-0 items-center gap-3 bg-shell px-4 py-3 text-shell-text tablet:w-switcher tablet:flex-col tablet:px-0 tablet:py-4"
+    >
+      <UsualsMark className="h-[2.125rem] w-[2.125rem] shrink-0" />
+      <span
+        aria-hidden="true"
+        className="h-8 w-px bg-shell-line tablet:h-px tablet:w-8"
+      />
+      <ul className="flex gap-3 tablet:flex-col">
+        {clubs.map((club) => {
+          const current = club.id === currentId;
+          return (
+            <li key={club.id} className="relative flex">
+              {current && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bg-white max-tablet:inset-x-2 max-tablet:-bottom-3 max-tablet:h-1 max-tablet:rounded-t-full tablet:inset-y-2 tablet:-left-4 tablet:w-1 tablet:rounded-r-full"
+                />
+              )}
+              <Link
+                href={`${basePath}/${club.id}`}
+                aria-label={club.name}
+                aria-current={current ? "true" : undefined}
+                data-club={club.colors.pair}
+                style={clubColors(club)}
+                className={`flex h-11 w-11 items-center justify-center rounded-lg bg-club text-accent outline-offset-2 outline-white focus-visible:outline-2 ${current ? "ring-2 ring-accent" : ""}`}
+              >
+                <Crest crest={club.crest} size={22} />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+function ChannelList({
+  club,
+  currentChannelId,
+}: {
+  club: Club;
+  currentChannelId?: string;
+}) {
+  const basePath = useBasePath();
+  const me = useChat((state) => state.me);
+  const allChannels = useChat((state) => state.channels);
+  const channels = allChannels.filter((c) => c.clubId === club.id);
+  const members = club.memberIds.length;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-club text-on-club-muted tablet:w-rail tablet:flex-none">
+      <header className="flex items-center gap-3 px-4 pt-5 pb-4">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-accent text-club">
+          <Crest crest={club.crest} size={22} />
+        </span>
+        <div className="min-w-0">
+          <h1 className="truncate font-display text-display-md text-on-club">
+            {club.name}
+          </h1>
+          <p className="text-sm">
+            {members} {members === 1 ? "member" : "members"}
+          </p>
+        </div>
+      </header>
+
+      <nav
+        aria-label={`${club.name} channels`}
+        className="min-h-0 flex-1 overflow-y-auto px-2 pb-4"
+      >
+        <h2 className="px-2 pt-3 pb-2 font-display text-display-2xs uppercase">
+          Channels
+        </h2>
+        <ul className="flex flex-col gap-0.5">
+          {channels.map((channel) => {
+            const current = channel.id === currentChannelId;
+            const Icon = channel.isPrivate ? Lock : Hash;
+            return (
+              <li key={channel.id}>
+                <Link
+                  href={`${basePath}/${club.id}/${channel.id}`}
+                  aria-current={current ? "page" : undefined}
+                  className={`flex h-11 items-center gap-2 rounded-sm px-2 text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out focus-visible:outline-2 tablet:h-8 ${
+                    current
+                      ? "bg-club-active font-semibold text-on-club"
+                      : "hover:bg-club-deep"
+                  }`}
+                >
+                  <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                  {channel.isPrivate && <span className="sr-only">private</span>}
+                  <span className="truncate">{channel.name}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      {me && (
+        <footer className="flex items-center gap-3 border-t border-club-active px-4 py-3">
+          <Avatar seed={me.avatarSeed} className="h-8 w-8" />
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-on-club">
+            {me.displayName}
+          </span>
+          <form action={signOut}>
+            <button
+              type="submit"
+              aria-label="Sign out"
+              title="Sign out"
+              className="flex h-11 w-11 items-center justify-center rounded-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep hover:text-on-club focus-visible:outline-2 tablet:h-9 tablet:w-9"
+            >
+              <LogOut size={20} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </form>
+        </footer>
+      )}
+    </div>
+  );
+}

@@ -46,3 +46,6 @@ next-env.d.ts
 /guidance/
 /README-template.md
 /preview.jpg
+
+# supabase cli
+/supabase/.temp/

@@ -44,7 +44,7 @@ These are the product and design choices I made where the spec left room for int
 
 **The problem I was solving:**
 
-**My approach:**
+**My approach:** Threads branch off a message. A reply stores its parent (`parent_id`), and the database insists a reply is in its parent's channel. On wide screens a thread opens as a column beside the conversation; on phones it's its own screen. *(Decided before stage 1; details to add when threads are built in stage 4.)*
 
 **Why I chose this approach:**
 
@@ -68,7 +68,7 @@ These are the product and design choices I made where the spec left room for int
 
 **The problem I was solving:**
 
-**My approach:**
+**My approach:** One setting per channel: everything, mentions only, or muted. It controls unread badges and mention counts. *(Decided before stage 1 because it shapes the schema; details to add in stage 5.)*
 
 **Why I chose this approach:**
 
