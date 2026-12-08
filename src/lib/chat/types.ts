@@ -56,7 +56,22 @@ export type NewMessage = {
 
 // Everything that arrives live. Real events and the guest script's events
 // are both turned into these, and enter the store through applyEvent.
-export type ChatEvent = { type: "message"; message: Message };
+export type ChatEvent =
+  | { type: "message"; message: Message }
+  | { type: "presence"; profileId: string; presence: Presence }
+  // Someone is typing, for this many seconds unless more arrives. Zero
+  // means they stopped.
+  | { type: "typing"; channelId: string; profileId: string; seconds: number };
+
+export type Presence = "online" | "away" | "offline";
+
+// How the live connection is doing, for the people it matters to.
+export type Connection = "connecting" | "connected" | "offline";
+
+export type LiveHandlers = {
+  onEvent(event: ChatEvent): void;
+  onConnection(connection: Connection): void;
+};
 
 // One interface, two sources: Supabase for members, an in-browser copy of
 // the sample data for guests (spec/technical-requirements.md, The Guest
@@ -66,4 +81,9 @@ export type DataSource = {
   // The newest messages in a channel, oldest first.
   loadMessages(channelId: string): Promise<Message[]>;
   sendMessage(message: NewMessage, authorId: string): Promise<Message>;
+  // Starts the live events for everything in the snapshot. Returns how to
+  // stop them.
+  connect(snapshot: Snapshot, handlers: LiveHandlers): () => void;
+  // Tells the others in a channel that this person is typing, or stopped.
+  sendTyping(channelId: string, profileId: string, typing: boolean): void;
 };

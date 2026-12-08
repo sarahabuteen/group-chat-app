@@ -17,7 +17,6 @@ export function MemberChat({ children }: { children: ReactNode }) {
 
 function Gate({ children }: { children: ReactNode }) {
   const status = useChat((state) => state.status);
-  const load = useChat((state) => state.load);
 
   if (status === "ready") return children;
 
@@ -31,7 +30,7 @@ function Gate({ children }: { children: ReactNode }) {
             We couldn&apos;t load your clubs.
           </p>
           <div className="flex gap-3">
-            <Button onClick={() => void load()}>Try again</Button>
+            <Button onClick={() => window.location.reload()}>Try again</Button>
             <form action={signOut}>
               <Button type="submit" variant="secondary">
                 Sign out

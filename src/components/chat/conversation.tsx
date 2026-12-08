@@ -3,9 +3,11 @@
 import { ChevronLeft, Hash, Lock } from "lucide-react";
 import Link from "next/link";
 import { use, useEffect } from "react";
+import { Announcer } from "./announcer";
 import { useBasePath, useChat } from "./chat-provider";
 import { Composer } from "./composer";
 import { MessageList } from "./message-list";
+import { TypingLine } from "./typing-line";
 
 // Next.js keeps the pages you've left mounted but hidden, so each channel
 // keeps its scroll position and draft. That's why the channel comes from
@@ -72,6 +74,8 @@ export function Conversation({
       </header>
 
       <MessageList channelId={channel.id} channelName={channel.name} />
+      <Announcer channelId={channel.id} />
+      <TypingLine channelId={channel.id} />
       <Composer channelId={channel.id} channelName={channel.name} />
     </main>
   );

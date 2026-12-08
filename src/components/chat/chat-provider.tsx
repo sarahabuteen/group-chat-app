@@ -37,9 +37,7 @@ export function ChatProvider({
     basePath,
   }));
 
-  useEffect(() => {
-    void value.store.getState().load();
-  }, [value]);
+  useEffect(() => value.store.getState().start(), [value]);
 
   return <ChatContext value={value}>{children}</ChatContext>;
 }

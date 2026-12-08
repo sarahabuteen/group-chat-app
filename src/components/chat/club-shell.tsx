@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import type { CSSProperties, ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { UsualsMark } from "@/components/usuals-mark";
-import type { Club } from "@/lib/chat/types";
+import type { Club, Presence } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
 import { useBasePath, useChat } from "./chat-provider";
 import { Crest } from "./crest";
@@ -137,7 +137,7 @@ function ChannelList({
       </header>
 
       <nav
-        aria-label={`${club.name} channels`}
+        aria-label={club.name}
         className="min-h-0 flex-1 overflow-y-auto px-2 pb-4"
       >
         <h2 className="px-2 pt-3 pb-2 font-display text-display-2xs uppercase">
@@ -166,6 +166,8 @@ function ChannelList({
             );
           })}
         </ul>
+
+        <MemberList club={club} />
       </nav>
 
       {me && (
@@ -187,5 +189,61 @@ function ChannelList({
         </footer>
       )}
     </div>
+  );
+}
+
+// Who's in the club, with the people who are around first. Presence has a
+// shape as well as a color, and is in each person's accessible name.
+function MemberList({ club }: { club: Club }) {
+  const profiles = useChat((state) => state.profiles);
+  const presence = useChat((state) => state.presence);
+
+  const members = club.memberIds
+    .map((id) => profiles[id])
+    .filter((profile) => profile !== undefined)
+    .map((profile) => ({ ...profile, presence: presence[profile.id] ?? "offline" }))
+    .sort(
+      (a, b) =>
+        Number(a.presence === "offline") - Number(b.presence === "offline") ||
+        a.displayName.localeCompare(b.displayName),
+    );
+
+  return (
+    <>
+      <h2 className="px-2 pt-6 pb-2 font-display text-display-2xs uppercase">
+        Members
+      </h2>
+      <ul className="flex flex-col gap-0.5">
+        {members.map((member) => (
+          <li
+            key={member.id}
+            className={`flex h-8 items-center gap-2 px-2 text-sm ${member.presence === "offline" ? "" : "text-on-club"}`}
+          >
+            <span className="relative">
+              <Avatar seed={member.avatarSeed} className="h-5 w-5 rounded-xs" />
+              <PresenceMark presence={member.presence} />
+            </span>
+            <span className="truncate">{member.displayName}</span>
+            <span className="sr-only">, {member.presence}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+// A filled dot for online, a ring for away, nothing for offline, each edged
+// in the color behind it.
+function PresenceMark({ presence }: { presence: Presence }) {
+  if (presence === "offline") return null;
+  return (
+    <span
+      aria-hidden="true"
+      className={`absolute -right-1 -bottom-1 h-2.5 w-2.5 rounded-full ring-2 ring-club ${
+        presence === "online"
+          ? "bg-presence"
+          : "border-2 border-presence bg-club"
+      }`}
+    />
   );
 }

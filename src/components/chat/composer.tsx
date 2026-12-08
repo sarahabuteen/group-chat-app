@@ -14,6 +14,7 @@ export function Composer({
   channelName: string;
 }) {
   const sendMessage = useChat((state) => state.sendMessage);
+  const setTyping = useChat((state) => state.setTyping);
   const [text, setText] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
   const empty = text.trim().length === 0;
@@ -33,13 +34,17 @@ export function Composer({
         event.preventDefault();
         send();
       }}
-      className="px-4 pt-1 pb-4 tablet:px-6 desktop:px-8"
+      className="px-4 pb-4 tablet:px-6 desktop:px-8"
     >
       <div className="flex items-end gap-2 rounded-lg border border-rule-control bg-ground p-1.5 transition-colors duration-(--motion) ease-out focus-within:border-club-ink">
         <textarea
           ref={field}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value);
+            setTyping(channelId, event.target.value.trim().length > 0);
+          }}
+          onBlur={() => setTyping(channelId, false)}
           onKeyDown={(event) => {
             // Enter sends, Shift+Enter adds a line. Not while an input
             // method is still composing a character.
