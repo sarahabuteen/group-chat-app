@@ -6,6 +6,7 @@ import { use, useEffect } from "react";
 import { Announcer } from "./announcer";
 import { useBasePath, useChat } from "./chat-provider";
 import { Composer } from "./composer";
+import { ConnectionBar } from "./connection-bar";
 import { MessageList } from "./message-list";
 import { TypingLine } from "./typing-line";
 
@@ -73,7 +74,11 @@ export function Conversation({
         )}
       </header>
 
-      <MessageList channelId={channel.id} channelName={channel.name} />
+      {/* The bar lies over the top of the list, so it never moves it. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <ConnectionBar />
+        <MessageList channelId={channel.id} channelName={channel.name} />
+      </div>
       <Announcer channelId={channel.id} />
       <TypingLine channelId={channel.id} />
       <Composer channelId={channel.id} channelName={channel.name} />

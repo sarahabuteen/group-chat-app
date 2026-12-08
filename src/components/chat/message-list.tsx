@@ -21,6 +21,9 @@ const dayLabel = new Intl.DateTimeFormat("en-GB", {
   month: "short",
 });
 
+// The composer's id, for moving focus to it.
+export const composerId = (channelId: string) => `composer-${channelId}`;
+
 const dayKey = (date: Date) =>
   `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 
@@ -102,6 +105,8 @@ function MessageRow({
   previous?: Message;
 }) {
   const author = useChat((state) => state.profiles[message.authorId]);
+  const retryMessage = useChat((state) => state.retryMessage);
+  const deleteFailedMessage = useChat((state) => state.deleteFailedMessage);
   const name = author?.displayName ?? "Former member";
   const sent = new Date(message.createdAt);
   const before = previous && new Date(previous.createdAt);
@@ -166,9 +171,37 @@ function MessageRow({
             )}
           </p>
           {failed && (
-            <p className="mt-1 flex items-center gap-1.5 text-sm-strong text-danger">
-              <CircleAlert size={16} strokeWidth={1.75} aria-hidden="true" />
-              Not sent.
+            // An alert, so a screen reader hears that it didn't go.
+            <p
+              role="alert"
+              className="mt-1 flex flex-wrap items-center gap-x-3 text-sm-strong text-danger"
+            >
+              <span className="flex items-center gap-1.5">
+                <CircleAlert size={16} strokeWidth={1.75} aria-hidden="true" />
+                Not sent.
+              </span>
+              {(
+                [
+                  ["Try again", retryMessage],
+                  ["Delete", deleteFailedMessage],
+                ] as const
+              ).map(([label, act]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => {
+                    act(message.channelId, message.clientId);
+                    // The button is about to go: don't leave focus nowhere.
+                    document
+                      .getElementById(composerId(message.channelId))
+                      ?.focus();
+                  }}
+                  className="-my-2 rounded-xs py-2 text-ink underline underline-offset-2 outline-offset-2 outline-club-ink focus-visible:outline-2"
+                >
+                  {label}
+                  <span className="sr-only">: {message.body}</span>
+                </button>
+              ))}
             </p>
           )}
         </div>

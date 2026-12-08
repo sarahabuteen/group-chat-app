@@ -80,6 +80,10 @@ export type DataSource = {
   load(): Promise<Snapshot>;
   // The newest messages in a channel, oldest first.
   loadMessages(channelId: string): Promise<Message[]>;
+  // A channel's messages from a moment on, oldest first, for catching up
+  // after a dropped connection. Null when there are too many to be sure of
+  // having them all: load the channel afresh instead.
+  loadMessagesSince(channelId: string, since: string): Promise<Message[] | null>;
   sendMessage(message: NewMessage, authorId: string): Promise<Message>;
   // Starts the live events for everything in the snapshot. Returns how to
   // stop them.
