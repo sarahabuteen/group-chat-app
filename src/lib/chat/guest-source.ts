@@ -1,13 +1,39 @@
 import type { GuestData } from "@/lib/guest/types";
-import type { DataSource, Message } from "./types";
-
-const PAGE_SIZE = 50;
+import { PAGE_SIZE } from "./types";
+import type { DataSource, Message, Unread } from "./types";
 
 // The guests' source: a copy of the sample data held in this tab. Nothing
 // reaches the database or storage, and a reload starts again.
 export function createGuestSource(): DataSource {
   let data: GuestData | null = null;
   const messages: Message[] = [];
+  const lastReadAt: Record<string, string> = {};
+
+  // Counted from the messages here, the way the database counts for members.
+  async function loadUnread() {
+    if (!data) return {};
+    const me = data.me.id;
+    return Object.fromEntries(
+      data.channels.map((channel): [string, Unread] => {
+        const since = lastReadAt[channel.id];
+        const unread = messages.filter(
+          (m) =>
+            m.channelId === channel.id &&
+            !m.parentId &&
+            m.authorId !== me &&
+            m.createdAt > since,
+        );
+        return [
+          channel.id,
+          {
+            lastReadAt: since,
+            count: unread.length,
+            mentions: unread.filter((m) => m.body.includes(`<@${me}>`)).length,
+          },
+        ];
+      }),
+    );
+  }
 
   return {
     async load() {
@@ -30,25 +56,50 @@ export function createGuestSource(): DataSource {
           editedAt: message.editedAt ? moved(message.editedAt) : null,
         });
 
+      const arrived = new Date().toISOString();
+      for (const channel of loaded.channels)
+        lastReadAt[channel.id] = loaded.lastReadAt[channel.id]
+          ? moved(loaded.lastReadAt[channel.id])
+          : arrived;
+
       return {
         me: loaded.me,
         profiles: loaded.profiles,
         clubs: loaded.clubs,
         channels: loaded.channels,
+        unread: await loadUnread(),
       };
     },
 
-    async loadMessages(channelId) {
-      return messages
-        .filter((m) => m.channelId === channelId)
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-        .slice(-PAGE_SIZE);
+    async loadMessages(channelId, before) {
+      const older = messages
+        .filter(
+          (m) =>
+            m.channelId === channelId &&
+            (!before ||
+              m.createdAt < before.createdAt ||
+              (m.createdAt === before.createdAt && m.id < before.id)),
+        )
+        .sort(
+          (a, b) =>
+            a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+        );
+      return {
+        messages: older.slice(-PAGE_SIZE),
+        hasMore: older.length > PAGE_SIZE,
+      };
     },
 
     async loadMessagesSince(channelId, since) {
       return messages
         .filter((m) => m.channelId === channelId && m.createdAt >= since)
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
+
+    loadUnread,
+
+    async markRead(channelId, at) {
+      if (at > lastReadAt[channelId]) lastReadAt[channelId] = at;
     },
 
     async sendMessage({ channelId, body, clientId, parentId }, authorId) {

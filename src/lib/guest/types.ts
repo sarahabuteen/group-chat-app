@@ -30,6 +30,9 @@ export type GuestData = {
   channels: Channel[];
   // Private channels the guest isn't in: an id and nothing else.
   hiddenChannelIds: string[];
+  // Where the guest has read up to, by channel. A channel that's missing
+  // is all read.
+  lastReadAt: Record<string, string>;
   messages: Message[];
   script: ScriptEvent[];
 };

@@ -16,11 +16,16 @@ export function Announcer({ channelId }: { channelId: string }) {
   const [text, setText] = useState("");
   // Ids already here when the channel's history loaded, or announced since.
   const known = useRef<Set<string> | null>(null);
+  // The newest time seen so far. Only what's newer is news: older messages
+  // loaded on scrolling up are never read out.
+  const latest = useRef("");
   const waiting = useRef<string[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     if (!messages) return;
+    const before = latest.current;
+    latest.current = messages.at(-1)?.createdAt ?? before;
     if (!known.current) {
       known.current = new Set(messages.map((m) => m.clientId));
       return;
@@ -29,6 +34,7 @@ export function Announcer({ channelId }: { channelId: string }) {
     for (const message of messages) {
       if (known.current.has(message.clientId)) continue;
       known.current.add(message.clientId);
+      if (message.createdAt <= before) continue;
       // Your own messages, and thread replies, aren't news here.
       if (message.authorId === myId || message.parentId) continue;
       const name = profiles[message.authorId]?.displayName ?? "Someone";

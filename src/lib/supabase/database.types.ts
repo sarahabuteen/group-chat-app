@@ -274,7 +274,16 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      mark_read: { Args: { channel: string; read_at: string }; Returns: string }
+      unread_counts: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          channel_id: string
+          last_read_at: string
+          mentions: number
+          unread: number
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never

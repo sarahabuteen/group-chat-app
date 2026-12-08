@@ -59,18 +59,16 @@ export function buildGuestData(): GuestData {
         !agents.has(m.authorId) &&
         !mentionsAgent(m.body),
     )
-    .map(
-      (m): Message => ({
-        id: m.id,
-        channelId: m.channelId!,
-        authorId: m.authorId,
-        parentId: m.parentId ?? null,
-        body: m.body,
-        clientId: m.id,
-        createdAt: iso(m.createdAt),
-        editedAt: m.editedAt ? iso(m.editedAt) : null,
-      }),
-    );
+    .map((m): Message => ({
+      id: m.id,
+      channelId: m.channelId!,
+      authorId: m.authorId,
+      parentId: m.parentId ?? null,
+      body: m.body,
+      clientId: m.id,
+      createdAt: iso(m.createdAt),
+      editedAt: m.editedAt ? iso(m.editedAt) : null,
+    }));
 
   return {
     now: iso(sample.now),
@@ -111,6 +109,23 @@ export function buildGuestData(): GuestData {
     hiddenChannelIds: allChannels
       .filter((c) => !visibleIds.has(c.id))
       .map((c) => c.id),
+    lastReadAt: Object.fromEntries(
+      // Rows for DMs carry a conversationId instead, and wait for DMs.
+      (
+        sample.readState as {
+          userId: string;
+          channelId?: string;
+          lastReadAt: string;
+        }[]
+      )
+        .filter(
+          (r) =>
+            r.userId === guestId &&
+            r.channelId !== undefined &&
+            visibleIds.has(r.channelId),
+        )
+        .map((r) => [r.channelId, iso(r.lastReadAt)]),
+    ),
     messages,
     script: (script.events as RawEvent[])
       .filter(
@@ -159,7 +174,11 @@ function toScriptEvent(e: RawEvent, visibleIds: Set<string>): ScriptEvent[] {
       },
     ];
 
-  if (e.type === "message" && e.message?.channelId && visibleIds.has(e.message.channelId))
+  if (
+    e.type === "message" &&
+    e.message?.channelId &&
+    visibleIds.has(e.message.channelId)
+  )
     return [
       {
         at: e.at,
