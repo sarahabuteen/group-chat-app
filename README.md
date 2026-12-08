@@ -4,8 +4,8 @@ A real-time messaging app for clubs of friends, with channels, threads, reaction
 
 **Challenge:** [Group chat app on Frontend Mentor](https://www.frontendmentor.io/challenges/group-chat-app)
 
-**Live URL:** [your-deployed-url.com]
-**Guest URL:** [your-deployed-url.com/guest] (frontend-only: the URL "Open Usuals" leads to)
+**Live URL:** https://group-chat-app-one.vercel.app
+**Guest URL:** https://group-chat-app-one.vercel.app/guest
 **Path:** Full-stack
 
 ![Screenshot of your solution](./screenshot.png)
@@ -28,7 +28,7 @@ A real-time messaging app for clubs of friends, with channels, threads, reaction
 | Real-Time | Supabase Realtime |
 | Link Previews | A Next.js route handler on the Node.js runtime |
 | File Storage | Supabase Storage |
-| Hosting | |
+| Hosting | Vercel |
 | Styling | Tailwind CSS v4 on the tokens in `starter/tokens.css` |
 | Other | |
 
@@ -89,8 +89,8 @@ These are the product and design choices I made where the spec left room for int
 <!-- The architecture behind the product. One short paragraph each: what you chose, why, and what you traded away. A diagram of how a message travels from one browser to another is worth adding. -->
 
 - **Real-time transport and hosting:**
-- **Optimistic sends:** how a sent message reconciles with the server without jumping or doubling
-- **Reconnect and replay:** how a client catches up after a dropped connection without gaps or duplicates
+- **Optimistic sends:** a message appears at once with an id made in the browser, marked as sending. The database keeps that id unique per author, so the confirmed message replaces the optimistic one in place, whether it comes back from the insert or over the live connection first. A send with no answer in 10 seconds is marked failed, with "Try again" and "Delete"; a retry reuses the same id, so a send that did arrive can never appear twice. The trade-off: a failed message waits for you to retry it, rather than queuing and sending itself.
+- **Reconnect and replay:** Supabase's client reconnects on its own with a stepped backoff (1, 2, 5, then 10 seconds) and rejoins each topic. Whenever the connection comes up, the first time included, each open channel fetches everything from 30 seconds before its newest confirmed message and merges it by id, since a message can commit after one with a later time. If more than 100 messages were missed, the channel reloads its newest page instead. The same catch-up runs when a sleeping tab becomes visible. Presence is forgotten while offline, so nobody stays stuck "online". The trade-off: catch-up costs one query per open channel on every reconnect.
 - **Privacy:** how a private channel stays private in the database, the API, search, mentions, unread counts and real-time subscriptions
 - **Read state and unread counts:**
 - **Meet-up times:** how they're stored so "tonight" and the countdown are right for everyone
@@ -233,7 +233,7 @@ Rate your implementation honestly. This self-awareness is part of the portfolio 
 
 ```bash
 # Clone the repo
-git clone [your-repo-url]
+git clone https://github.com/sarahabuteen/group-chat-app.git
 cd usuals
 
 # Install dependencies

@@ -3,6 +3,7 @@
 import { SendHorizontal } from "lucide-react";
 import { useRef, useState } from "react";
 import { useChat } from "./chat-provider";
+import { composerId } from "./message-list";
 
 const MAX_LENGTH = 4000;
 
@@ -39,6 +40,7 @@ export function Composer({
       <div className="flex items-end gap-2 rounded-lg border border-rule-control bg-ground p-1.5 transition-colors duration-(--motion) ease-out focus-within:border-club-ink">
         <textarea
           ref={field}
+          id={composerId(channelId)}
           value={text}
           onChange={(event) => {
             setText(event.target.value);

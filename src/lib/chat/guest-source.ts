@@ -45,6 +45,12 @@ export function createGuestSource(): DataSource {
         .slice(-PAGE_SIZE);
     },
 
+    async loadMessagesSince(channelId, since) {
+      return messages
+        .filter((m) => m.channelId === channelId && m.createdAt >= since)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
+
     async sendMessage({ channelId, body, clientId, parentId }, authorId) {
       const message: Message = {
         id: clientId,

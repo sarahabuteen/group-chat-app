@@ -435,6 +435,8 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 
 **Sending and failed messages.** "Sending…" goes after the text, where "(edited)" goes. A failed message keeps its text, with a status line underneath: an alert icon, "Not sent.", and "Try again" and "Delete" as underlined text buttons.
 
+**Connection bar.** While the live connection is down, a strip lies over the top of the message list, so nothing moves when it comes and goes: `card` with a 1px `rule` line under it, `text-sm` in `ink`, centered, with a 16px wifi-off icon in `ink-2` before "You’re offline. Reconnecting…" (or "Connecting…" before the first connection). It waits two seconds before showing, so a blip never flashes it, and it's a polite status for screen readers.
+
 **New messages.** A line with a `tag-new` at its end marks where unread messages start. Jump buttons are pills: `jump-new` while unread messages are out of view, `jump-latest` otherwise.
 
 **Composer.** A `rule-control` border that turns `club-ink` on focus, tool buttons in `ink-2`, and a solid `club` send button.
@@ -455,7 +457,7 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 
 **Wordmark.** "usuals" in lowercase Antonio Bold, in `shell-text` on the shell.
 
-**Not covered here.** Forms (sign-up, settings, creating a club or a meet-up), dialogs and confirmations, the emoji picker, link preview cards, the full-size photo viewer, search results, the connection bar ("Reconnecting…"), thread summaries, loading skeletons and an empty channel are yours to design. Keep them on the system: fields like the composer (a `rule-control` border that turns `club-ink` on focus), with a `text-sm-strong` label above and errors in `text-sm` `danger` below; dialogs and popovers on `ground` with `lg` corners, `elevation-lg` and a 1px `rule` ring, dialogs over a 40% `shell` scrim at every width; skeletons in `card`. Search results need a highlight for matched terms that isn't `mention`, which means "@person". When you design one of these, add it here.
+**Not covered here.** Forms (sign-up, settings, creating a club or a meet-up), dialogs and confirmations, the emoji picker, link preview cards, the full-size photo viewer, search results, thread summaries, loading skeletons and an empty channel are yours to design. Keep them on the system: fields like the composer (a `rule-control` border that turns `club-ink` on focus), with a `text-sm-strong` label above and errors in `text-sm` `danger` below; dialogs and popovers on `ground` with `lg` corners, `elevation-lg` and a 1px `rule` ring, dialogs over a 40% `shell` scrim at every width; skeletons in `card`. Search results need a highlight for matched terms that isn't `mention`, which means "@person". When you design one of these, add it here.
 
 ## Do's and Don'ts
 

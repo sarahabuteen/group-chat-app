@@ -11,7 +11,12 @@ import type {
 } from "./types";
 
 const PAGE_SIZE = 50;
+// The most a catch-up fetches before giving up and reloading the channel.
+const CATCH_UP_LIMIT = 100;
 const UNIQUE_VIOLATION = "23505";
+// A send with no answer after this long counts as failed. It may still have
+// arrived: the retry carries the same client id, so it can't arrive twice.
+const SEND_TIMEOUT = 10_000;
 
 // One timestamp format everywhere, so messages sort as strings.
 const iso = (value: string) => new Date(value).toISOString();
@@ -123,6 +128,20 @@ export function createSupabaseSource(): DataSource {
       return rows.map(toMessage).reverse();
     },
 
+    async loadMessagesSince(channelId, since) {
+      const rows = unwrap(
+        await supabase
+          .from("messages")
+          .select("*")
+          .eq("channel_id", channelId)
+          .gte("created_at", since)
+          .order("created_at")
+          .order("id")
+          .limit(CATCH_UP_LIMIT + 1),
+      );
+      return rows.length > CATCH_UP_LIMIT ? null : rows.map(toMessage);
+    },
+
     async sendMessage({ channelId, body, clientId, parentId }, authorId) {
       const { data, error } = await supabase
         .from("messages")
@@ -134,6 +153,7 @@ export function createSupabaseSource(): DataSource {
           parent_id: parentId,
         })
         .select()
+        .abortSignal(AbortSignal.timeout(SEND_TIMEOUT))
         .single();
 
       // A retry of a send that did arrive: return the message it made.
@@ -161,17 +181,34 @@ export function createSupabaseSource(): DataSource {
       const joined = new Map<string, boolean>();
       const online = new Map<string, Set<string>>();
 
-      const report = (topic: string, status: string) => {
+      // Offline as soon as the browser says so (the socket can take half a
+      // minute to notice); otherwise by whether every topic is joined.
+      const publish = () => {
         if (closed) return;
-        joined.set(topic, status === "SUBSCRIBED");
         const states = [...joined.values()];
-        const connection: Connection = states.every(Boolean)
-          ? "connected"
-          : status === "SUBSCRIBED"
-            ? "connecting"
-            : "offline";
+        const connection: Connection = !navigator.onLine
+          ? "offline"
+          : states.length > 0 && states.every(Boolean)
+            ? "connected"
+            : dropped
+              ? "offline"
+              : "connecting";
         onConnection(connection);
       };
+      let dropped = false;
+      const report = (topic: string, status: string) => {
+        joined.set(topic, status === "SUBSCRIBED");
+        // A topic that closes, errors or times out; one that's still
+        // joining for the first time is only "connecting".
+        dropped = status !== "SUBSCRIBED";
+        publish();
+      };
+      const wentOffline = () => {
+        online.forEach((seen) => seen.clear());
+        publish();
+      };
+      window.addEventListener("online", publish);
+      window.addEventListener("offline", wentOffline);
 
       // Realtime needs the session's token before a private topic is joined.
       void supabase.realtime.setAuth().then(() => {
@@ -224,6 +261,9 @@ export function createSupabaseSource(): DataSource {
             .subscribe((status) => {
               report(name, status);
               if (status === "SUBSCRIBED") void topic.track({});
+              // The store forgets presence when the connection drops, so
+              // the next sync has to report everyone again.
+              else seen.clear();
             });
           topics.set(name, topic);
         }
@@ -231,6 +271,8 @@ export function createSupabaseSource(): DataSource {
 
       return () => {
         closed = true;
+        window.removeEventListener("online", publish);
+        window.removeEventListener("offline", wentOffline);
         topics.forEach((topic) => void supabase.removeChannel(topic));
         topics.clear();
       };
