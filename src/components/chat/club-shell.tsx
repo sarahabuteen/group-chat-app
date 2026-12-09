@@ -1,6 +1,6 @@
 "use client";
 
-import { Hash, Lock, LogOut, Plus, Settings } from "lucide-react";
+import { Hash, Lock, LogOut, Plus, Search, Settings } from "lucide-react";
 import Link from "next/link";
 import {
   useParams,
@@ -14,6 +14,7 @@ import type { Club, Presence } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
 import { useBasePath, useChat, useIsGuest } from "./chat-provider";
 import { Crest } from "./crest";
+import { openQuickSwitcher } from "./quick-switcher";
 
 // A club's two stored colors; tokens.css derives the rest inside [data-club].
 const clubColors = (club: Club) =>
@@ -205,6 +206,26 @@ function ChannelList({
           </Link>
         )}
       </header>
+
+      {/* The shortcut's visible twin: nothing here is keyboard-only. */}
+      <div className="px-2 pb-1">
+        <button
+          type="button"
+          onClick={openQuickSwitcher}
+          aria-keyshortcuts="Control+K Meta+K"
+          className="flex h-11 w-full items-center gap-2 rounded-sm bg-club-deep px-2 text-left text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:text-on-club focus-visible:outline-2 tablet:h-8"
+        >
+          <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">Jump to…</span>
+          <kbd
+            aria-hidden="true"
+            className="hidden font-text text-xs desktop:inline"
+          >
+            {/* Only ever rendered in the browser, once the data is in. */}
+            {/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}
+          </kbd>
+        </button>
+      </div>
 
       <nav
         aria-label={club.name}

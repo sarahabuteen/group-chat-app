@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { createSupabaseSource } from "@/lib/chat/supabase-source";
 import { signOut } from "@/app/(auth)/actions";
 import { ChatProvider, useChat } from "./chat-provider";
+import { QuickSwitcher } from "./quick-switcher";
 
 // The signed-in app: the chat, reading from Supabase.
 export function MemberChat({ children }: { children: ReactNode }) {
@@ -18,7 +19,13 @@ export function MemberChat({ children }: { children: ReactNode }) {
 function Gate({ children }: { children: ReactNode }) {
   const status = useChat((state) => state.status);
 
-  if (status === "ready") return children;
+  if (status === "ready")
+    return (
+      <>
+        {children}
+        <QuickSwitcher />
+      </>
+    );
 
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-4 p-4 text-center">
