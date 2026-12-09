@@ -260,6 +260,9 @@ export type DataSource = {
   // The same for a thread, by the message it hangs from.
   markThreadRead(parentId: string, lastReadAt: string): Promise<void>;
   setNotify(channelId: string, notify: Notify): Promise<void>;
+  // The newest messages in a club that contain every word of the query,
+  // from the channels this person can see. Newest first.
+  search(clubId: string, query: string): Promise<Message[]>;
   // Clubs. Each returns once the change is made; the store then loads
   // everything again. Guests can't do any of these.
   createClub(draft: ClubDraft): Promise<string>;

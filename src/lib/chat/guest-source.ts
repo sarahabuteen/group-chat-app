@@ -1,6 +1,7 @@
 import type { GuestData } from "@/lib/guest/types";
 import { withReaction } from "./reactions";
 import { summarizeThreads } from "./threads";
+import { searchLocally } from "./search";
 import { PAGE_SIZE } from "./types";
 import type {
   Channel,
@@ -222,6 +223,19 @@ export function createGuestSource(): DataSource {
 
     async setRsvp({ id }, going, profileId) {
       rsvp(id, profileId, going);
+    },
+
+    async search(clubId, query) {
+      if (!data) return [];
+      const inClub = new Set(
+        channels.filter((c) => c.clubId === clubId).map((c) => c.id),
+      );
+      return searchLocally(
+        messages.filter((m) => inClub.has(m.channelId)),
+        query,
+        Object.fromEntries(data.profiles.map((p) => [p.id, p])),
+        channels,
+      );
     },
 
     async setNotify(channelId, level) {

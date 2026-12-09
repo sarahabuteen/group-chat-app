@@ -381,7 +381,7 @@ export function MessageRow({
         {...(confirmed ? hold : null)}
         className={`group relative -mx-3 flex gap-3 rounded-md px-3 py-1.5 -outline-offset-2 [-webkit-touch-callout:none] pointer-coarse:select-none outline-club-ink transition-colors duration-(--motion) ease-out focus-visible:outline-2 ${
           failed ? "bg-danger-tint" : "hover:bg-card"
-        } ${grouped ? "" : "mt-2"}`}
+        } ${grouped ? "" : "mt-2"} data-found:bg-card data-found:shadow-[inset_3px_0_0_var(--club-ink)]`}
       >
         <div className="flex w-8 shrink-0 justify-center tablet:w-10">
           {grouped ? (

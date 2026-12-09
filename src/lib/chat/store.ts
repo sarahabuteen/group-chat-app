@@ -115,6 +115,9 @@ export type ChatState = {
   // Changes what a channel raises a badge for. Shows at once, and is undone
   // if the source refuses it.
   setNotify(channelId: string, notify: Notify): Promise<void>;
+  // Searches a club's messages. Results aren't kept here: they belong to
+  // the search that asked.
+  search(clubId: string, query: string): Promise<Message[]>;
   // For a message that failed to send: try it again, or drop it. A retry
   // keeps the message's client id, so it can only ever arrive once.
   retryMessage(channelId: string, clientId: string): Promise<void>;
@@ -602,6 +605,8 @@ export function createChatStore(source: DataSource) {
           },
         }));
       },
+
+      search: (clubId, query) => source.search(clubId, query),
 
       async setNotify(channelId, notify) {
         const was = get().unread[channelId]?.notify;

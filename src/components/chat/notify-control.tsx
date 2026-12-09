@@ -36,7 +36,7 @@ export function NotifyControl({ channel }: { channel: Channel }) {
         onClick={() => setOpen(true)}
         aria-label={`Notifications for this channel: ${NAMES[notify]}`}
         title={`Notifications: ${NAMES[notify]}`}
-        className="ml-auto flex h-11 w-11 shrink-0 items-center justify-center self-center rounded-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep focus-visible:outline-2 tablet:h-9 tablet:w-9 tablet:text-ink-2 tablet:outline-club-ink tablet:hover:bg-card tablet:hover:text-ink"
+        className="flex h-11 w-11 shrink-0 items-center justify-center self-center rounded-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep focus-visible:outline-2 tablet:h-9 tablet:w-9 tablet:text-ink-2 tablet:outline-club-ink tablet:hover:bg-card tablet:hover:text-ink"
       >
         <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
       </button>

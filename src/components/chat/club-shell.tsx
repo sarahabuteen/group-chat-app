@@ -6,6 +6,7 @@ import {
   Hash,
   Lock,
   LogOut,
+  MessagesSquare,
   Plus,
   Search,
   Settings,
@@ -20,6 +21,7 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { UsualsMark } from "@/components/usuals-mark";
 import { badges } from "@/lib/chat/notify";
+import { openSearch } from "./message-search";
 import type { Club } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
 import { useBasePath, useChat, useIsGuest } from "./chat-provider";
@@ -266,6 +268,14 @@ function ChannelList({
             {/* Only ever rendered in the browser, once the data is in. */}
             {/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}
           </kbd>
+        </button>
+        <button
+          type="button"
+          onClick={openSearch}
+          className="mt-0.5 flex h-11 w-full items-center gap-2 rounded-sm px-2 text-left text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep hover:text-on-club focus-visible:outline-2 tablet:h-8"
+        >
+          <MessagesSquare size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">Search messages</span>
         </button>
       </div>
 

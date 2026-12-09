@@ -357,6 +357,12 @@ export function createSupabaseSource(): DataSource {
       if (error) throw error;
     },
 
+    async search(clubId, query) {
+      return unwrap(
+        await supabase.rpc("search_messages", { club: clubId, query }),
+      ).map(toMessage);
+    },
+
     async setNotify(channelId, notify) {
       const { error } = await supabase.rpc("set_channel_notify", {
         channel: channelId,

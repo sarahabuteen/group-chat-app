@@ -507,6 +507,25 @@ export type Database = {
         }
         Returns: string
       }
+      search_messages: {
+        Args: { club: string; query: string }
+        Returns: {
+          author_id: string
+          body: string
+          channel_id: string
+          client_id: string
+          created_at: string
+          edited_at: string | null
+          id: string
+          parent_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "messages"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       set_channel_notify: {
         Args: { channel: string; level: string }
         Returns: undefined

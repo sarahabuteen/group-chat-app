@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { createSupabaseSource } from "@/lib/chat/supabase-source";
 import { signOut } from "@/app/(auth)/actions";
 import { ChatProvider, useChat } from "./chat-provider";
+import { MessageSearch } from "./message-search";
 import { PresenceWatch } from "./presence";
 import { QuickSwitcher } from "./quick-switcher";
 
@@ -25,6 +26,7 @@ function Gate({ children }: { children: ReactNode }) {
       <>
         {children}
         <QuickSwitcher />
+        <MessageSearch />
         <PresenceWatch />
       </>
     );
