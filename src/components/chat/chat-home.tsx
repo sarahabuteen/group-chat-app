@@ -14,7 +14,7 @@ export function ChatHome() {
   const me = useChat((state) => state.me);
   const club = useChat((state) => state.clubs[0]);
   const channel = useChat((state) =>
-    state.channels.find((c) => c.clubId === club?.id && c.isMember),
+    state.channels.find((c) => c.clubId === club?.id && c.isMember && !c.isDm),
   );
 
   useEffect(() => {

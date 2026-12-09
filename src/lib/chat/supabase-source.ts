@@ -152,7 +152,7 @@ export function createSupabaseSource(): DataSource {
         channels: channels.map((channel): Channel => ({
           id: channel.id,
           clubId: channel.club_id,
-          name: channel.name,
+          name: channel.name ?? "",
           topic: channel.topic,
           isPrivate: channel.is_private,
           isMember: joined.has(channel.id),
@@ -160,6 +160,10 @@ export function createSupabaseSource(): DataSource {
             .filter((m) => m.channel_id === channel.id)
             .map((m) => m.profile_id),
           creatorId: channel.creator_id,
+          isDm: channel.is_dm,
+          lastMessageAt: channel.last_message_at
+            ? iso(channel.last_message_at)
+            : null,
         })),
         unread,
       };
@@ -317,6 +321,12 @@ export function createSupabaseSource(): DataSource {
         channel: channelId,
       });
       if (error) throw error;
+    },
+
+    async openDm(clubId, profileId) {
+      return unwrap(
+        await supabase.rpc("open_dm", { club: clubId, other: profileId }),
+      );
     },
 
     async sendMessage({ channelId, body, clientId, parentId }, authorId) {

@@ -20,7 +20,7 @@ export function ClubChannels({
   const joinChannel = useChat((state) => state.joinChannel);
   const [joining, setJoining] = useState<string>();
   const [failed, setFailed] = useState<string>();
-  const channels = all.filter((c) => c.clubId === clubId);
+  const channels = all.filter((c) => c.clubId === clubId && !c.isDm);
 
   async function join(channelId: string) {
     setJoining(channelId);

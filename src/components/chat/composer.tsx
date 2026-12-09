@@ -49,10 +49,11 @@ const matches = (name: string, query: string) => {
 
 export function Composer({
   channelId,
-  channelName,
+  to,
 }: {
   channelId: string;
-  channelName: string;
+  // Who the message goes to: "#routes", or a person's name.
+  to: string;
 }) {
   const sendMessage = useChat((state) => state.sendMessage);
   const setTyping = useChat((state) => state.setTyping);
@@ -75,7 +76,7 @@ export function Composer({
   const clubId = channel?.clubId;
   // Every channel here that this person can see, private ones included:
   // anyone who can't see one gets a locked "private channel" in its place.
-  const clubChannels = channels.filter((c) => c.clubId === clubId);
+  const clubChannels = channels.filter((c) => c.clubId === clubId && !c.isDm);
   // In a private channel only its own members are offered, so a mention
   // can't reach someone who isn't allowed to read it.
   const mentionable = channel?.isPrivate
@@ -278,11 +279,11 @@ export function Composer({
           }}
           rows={1}
           maxLength={MAX_LENGTH}
-          aria-label={`Message #${channelName}`}
+          aria-label={`Message ${to}`}
           aria-autocomplete="list"
           aria-controls={open ? listId : undefined}
           aria-activedescendant={open ? `${listId}-${current}` : undefined}
-          placeholder={`Message #${channelName}`}
+          placeholder={`Message ${to}`}
           // Grows with its content up to a limit, then scrolls.
           className="field-sizing-content max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-3 tablet:min-h-9 tablet:py-1.5"
         />

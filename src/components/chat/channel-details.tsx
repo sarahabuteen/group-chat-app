@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -36,8 +37,21 @@ export function ChannelDetails({
   const [joinFailed, setJoinFailed] = useState(false);
   const clubHref = `${basePath}/${clubId}`;
 
-  // The conversation under this page says so when the channel isn't there.
-  if (!channel || !club) return null;
+  // A DM has no page of its own: there's nothing about it to change.
+  if (!channel || channel.isDm || !club)
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 p-4 text-center">
+        <p className="text-base text-ink">
+          This channel doesn&apos;t exist, or you&apos;re not in it.
+        </p>
+        <Link
+          href={clubHref}
+          className="font-semibold text-club-ink underline underline-offset-2"
+        >
+          Back to channels
+        </Link>
+      </main>
+    );
 
   const members = channel.memberIds
     .map((id) => profiles[id])

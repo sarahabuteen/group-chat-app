@@ -2,8 +2,12 @@
 
 import { Hash, Lock, LogOut, Plus, Settings } from "lucide-react";
 import Link from "next/link";
-import { useParams, useSelectedLayoutSegment } from "next/navigation";
-import type { CSSProperties, ReactNode } from "react";
+import {
+  useParams,
+  useRouter,
+  useSelectedLayoutSegment,
+} from "next/navigation";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { UsualsMark } from "@/components/usuals-mark";
 import type { Club, Presence } from "@/lib/chat/types";
@@ -172,7 +176,7 @@ function ChannelList({
   const unread = useChat((state) => state.unread);
   // The channels this person is in. The rest are in All channels.
   const channels = allChannels.filter(
-    (c) => c.clubId === club.id && c.isMember,
+    (c) => c.clubId === club.id && c.isMember && !c.isDm,
   );
   const members = club.memberIds.length;
 
@@ -280,6 +284,7 @@ function ChannelList({
           </Link>
         )}
 
+        <DmList club={club} currentChannelId={currentChannelId} />
         <MemberList club={club} />
       </nav>
 
@@ -325,11 +330,115 @@ function ChannelList({
   );
 }
 
-// Who's in the club, with the people who are around first. Presence has a
-// shape as well as a color, and is in each person's accessible name.
-function MemberList({ club }: { club: Club }) {
+// This person's DMs in the club, the most recent first. One appears once
+// something has been said in it, so opening a DM by mistake leaves no trace.
+function DmList({
+  club,
+  currentChannelId,
+}: {
+  club: Club;
+  currentChannelId?: string;
+}) {
+  const basePath = useBasePath();
+  const myId = useChat((state) => state.me?.id);
+  const channels = useChat((state) => state.channels);
+  const unread = useChat((state) => state.unread);
   const profiles = useChat((state) => state.profiles);
   const presence = useChat((state) => state.presence);
+
+  const dms = channels
+    .filter((c) => c.clubId === club.id && c.isDm && c.isMember)
+    .map((channel) => ({
+      channel,
+      other: profiles[channel.memberIds.find((id) => id !== myId) ?? ""],
+      count: unread[channel.id]?.count ?? 0,
+    }))
+    .filter(
+      ({ channel, other, count }) =>
+        // Someone who has left the club takes their DM with them.
+        other !== undefined &&
+        club.memberIds.includes(other.id) &&
+        (channel.lastMessageAt !== null ||
+          count > 0 ||
+          channel.id === currentChannelId),
+    )
+    .sort((a, b) =>
+      (b.channel.lastMessageAt ?? "").localeCompare(
+        a.channel.lastMessageAt ?? "",
+      ),
+    );
+
+  return (
+    <>
+      <h2 className="px-2 pt-6 pb-2 font-display text-display-2xs uppercase">
+        Direct messages
+      </h2>
+      {dms.length === 0 ? (
+        <p className="px-2 pb-1 text-sm">
+          Pick someone under Members to message them.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-0.5">
+          {dms.map(({ channel, other, count }) => {
+            const current = channel.id === currentChannelId;
+            const status = presence[other.id] ?? "offline";
+            return (
+              <li key={channel.id}>
+                <Link
+                  href={`${basePath}/${club.id}/${channel.id}`}
+                  aria-current={current ? "page" : undefined}
+                  className={`flex h-11 items-center gap-2 rounded-sm px-2 text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out focus-visible:outline-2 tablet:h-8 ${
+                    current
+                      ? "bg-club-active font-semibold text-on-club"
+                      : count > 0
+                        ? "font-semibold text-on-club hover:bg-club-deep"
+                        : "hover:bg-club-deep"
+                  }`}
+                >
+                  <span className="relative shrink-0">
+                    <Avatar
+                      seed={other.avatarSeed}
+                      className="h-5 w-5 rounded-xs"
+                    />
+                    <PresenceMark presence={status} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {other.displayName}
+                  </span>
+                  <span className="sr-only">
+                    , {status}
+                    {count > 0 && `, ${count} unread`}
+                  </span>
+                  {count > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className={`${badge} bg-accent text-on-accent`}
+                    >
+                      {count > 99 ? "99+" : count}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+}
+
+// Who's in the club, with the people who are around first. Presence has a
+// shape as well as a color, and is in each person's accessible name.
+// Picking someone opens your DM with them.
+function MemberList({ club }: { club: Club }) {
+  const router = useRouter();
+  const basePath = useBasePath();
+  const myId = useChat((state) => state.me?.id);
+  const profiles = useChat((state) => state.profiles);
+  const presence = useChat((state) => state.presence);
+  const openDm = useChat((state) => state.openDm);
+  const [opening, setOpening] = useState<string>();
+  const [failed, setFailed] = useState(false);
 
   const members = club.memberIds
     .map((id) => profiles[id])
@@ -344,25 +453,67 @@ function MemberList({ club }: { club: Club }) {
         a.displayName.localeCompare(b.displayName),
     );
 
+  async function message(profileId: string) {
+    if (opening) return;
+    setOpening(profileId);
+    setFailed(false);
+    try {
+      const id = await openDm(club.id, profileId);
+      router.push(`${basePath}/${club.id}/${id}`);
+    } catch {
+      setFailed(true);
+    } finally {
+      setOpening(undefined);
+    }
+  }
+
   return (
     <>
       <h2 className="px-2 pt-6 pb-2 font-display text-display-2xs uppercase">
         Members
       </h2>
+      <p role="alert" className="px-2 text-sm text-on-club">
+        {failed && "Couldn't open that conversation. Try again."}
+      </p>
       <ul className="flex flex-col gap-0.5">
-        {members.map((member) => (
-          <li
-            key={member.id}
-            className={`flex h-8 items-center gap-2 px-2 text-sm ${member.presence === "offline" ? "" : "text-on-club"}`}
-          >
-            <span className="relative">
-              <Avatar seed={member.avatarSeed} className="h-5 w-5 rounded-xs" />
-              <PresenceMark presence={member.presence} />
-            </span>
-            <span className="truncate">{member.displayName}</span>
-            <span className="sr-only">, {member.presence}</span>
-          </li>
-        ))}
+        {members.map((member) => {
+          const row = (
+            <>
+              <span className="relative shrink-0">
+                <Avatar
+                  seed={member.avatarSeed}
+                  className="h-5 w-5 rounded-xs"
+                />
+                <PresenceMark presence={member.presence} />
+              </span>
+              <span className="truncate">{member.displayName}</span>
+            </>
+          );
+          const tone = member.presence === "offline" ? "" : "text-on-club";
+          return (
+            <li key={member.id}>
+              {member.id === myId ? (
+                <div
+                  className={`flex h-11 items-center gap-2 px-2 text-sm tablet:h-8 ${tone}`}
+                >
+                  {row}
+                  <span className="shrink-0">(you)</span>
+                  <span className="sr-only">, {member.presence}</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => message(member.id)}
+                  aria-busy={opening === member.id}
+                  aria-label={`Message ${member.displayName}, ${member.presence}`}
+                  className={`flex h-11 w-full items-center gap-2 rounded-sm px-2 text-left text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep hover:text-on-club focus-visible:outline-2 tablet:h-8 ${tone}`}
+                >
+                  {row}
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </>
   );

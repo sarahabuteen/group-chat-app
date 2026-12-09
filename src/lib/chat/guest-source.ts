@@ -1,6 +1,13 @@
 import type { GuestData } from "@/lib/guest/types";
 import { PAGE_SIZE } from "./types";
-import type { DataSource, Message, Unread } from "./types";
+import type {
+  Channel,
+  DataSource,
+  LiveHandlers,
+  Message,
+  Snapshot,
+  Unread,
+} from "./types";
 
 const membersOnly = async (): Promise<never> => {
   throw new Error("Sign up to do this");
@@ -12,13 +19,36 @@ export function createGuestSource(): DataSource {
   let data: GuestData | null = null;
   const messages: Message[] = [];
   const lastReadAt: Record<string, string> = {};
+  // The channels and DMs, with any DMs the guest has started here.
+  let channels: Channel[] = [];
+  let live: LiveHandlers | null = null;
+  let stop: (() => void) | null = null;
+
+  async function snapshot(loaded: GuestData): Promise<Snapshot> {
+    return {
+      me: loaded.me,
+      profiles: loaded.profiles,
+      clubs: loaded.clubs,
+      // With each one's newest message as it stands now.
+      channels: channels.map((channel) => ({
+        ...channel,
+        lastMessageAt:
+          messages
+            .filter((m) => m.channelId === channel.id)
+            .map((m) => m.createdAt)
+            .sort()
+            .at(-1) ?? null,
+      })),
+      unread: await loadUnread(),
+    };
+  }
 
   // Counted from the messages here, the way the database counts for members.
   async function loadUnread() {
     if (!data) return {};
     const me = data.me.id;
     return Object.fromEntries(
-      data.channels.map((channel): [string, Unread] => {
+      channels.map((channel): [string, Unread] => {
         const since = lastReadAt[channel.id];
         const unread = messages.filter(
           (m) =>
@@ -41,6 +71,9 @@ export function createGuestSource(): DataSource {
 
   return {
     async load() {
+      // Loading again (after starting a DM) keeps what's happened here.
+      if (data) return snapshot(data);
+
       const response = await fetch("/guest/data");
       if (!response.ok) throw new Error("No guest data");
       const loaded: GuestData = await response.json();
@@ -66,13 +99,8 @@ export function createGuestSource(): DataSource {
           ? moved(loaded.lastReadAt[channel.id])
           : arrived;
 
-      return {
-        me: loaded.me,
-        profiles: loaded.profiles,
-        clubs: loaded.clubs,
-        channels: loaded.channels,
-        unread: await loadUnread(),
-      };
+      channels = loaded.channels;
+      return snapshot(loaded);
     },
 
     async loadMessages(channelId, before) {
@@ -114,6 +142,28 @@ export function createGuestSource(): DataSource {
     updateChannel: membersOnly,
     addChannelMember: membersOnly,
     deleteChannel: membersOnly,
+    // A DM a guest starts lives in this tab, like everything else they do.
+    async openDm(clubId, profileId) {
+      const id = `dm_${clubId}_${profileId}`;
+      channels = [
+        ...channels,
+        {
+          id,
+          clubId,
+          name: "",
+          topic: null,
+          isPrivate: true,
+          isMember: true,
+          memberIds: [profileId],
+          creatorId: null,
+          isDm: true,
+          lastMessageAt: null,
+        },
+      ];
+      lastReadAt[id] = new Date().toISOString();
+      return id;
+    },
+
     createClub: membersOnly,
     loadInvite: membersOnly,
     joinClub: membersOnly,
@@ -138,26 +188,34 @@ export function createGuestSource(): DataSource {
 
     // Who's around, then the script: each event enters the store the way a
     // real one does.
-    connect(_snapshot, { onEvent, onConnection }) {
+    // Called again (after starting a DM), the script carries on as it was.
+    connect(_snapshot, handlers) {
       if (!data) return () => {};
+      live = handlers;
+      if (stop) return stop;
 
       for (const [profileId, presence] of Object.entries(data.presence))
-        onEvent({ type: "presence", profileId, presence });
-      onConnection("connected");
+        live.onEvent({ type: "presence", profileId, presence });
+      live.onConnection("connected");
 
       const timers = data.script.map(({ at, event }) =>
         setTimeout(() => {
-          if (event.type !== "message") return onEvent(event);
+          if (event.type !== "message") return live?.onEvent(event);
           const message = {
             ...event.message,
             createdAt: new Date().toISOString(),
           };
           messages.push(message);
-          onEvent({ type: "message", message });
+          live?.onEvent({ type: "message", message });
         }, at * 1000),
       );
 
-      return () => timers.forEach(clearTimeout);
+      stop = () => {
+        timers.forEach(clearTimeout);
+        stop = null;
+        live = null;
+      };
+      return stop;
     },
 
     // There's nobody to tell.

@@ -49,10 +49,12 @@ function relativeDay(date: Date) {
 
 export function MessageList({
   channelId,
-  channelName,
+  label,
 }: {
   channelId: string;
-  channelName: string;
+  // What the conversation is called in a sentence: "#routes", or "your
+  // conversation with Fran Whitlock".
+  label: string;
 }) {
   const all = useChat((state) => state.messages[channelId]);
   const history = useChat((state) => state.history[channelId]);
@@ -225,11 +227,11 @@ export function MessageList({
                 {history === "loading"
                   ? "Loading earlier messages…"
                   : history === "done"
-                    ? `This is the start of #${channelName}.`
+                    ? `This is the start of ${label}.`
                     : null}
               </p>
               <ol
-                aria-label={`Messages in #${channelName}`}
+                aria-label={`Messages in ${label}`}
                 onKeyDown={onKeyDown}
                 onFocus={(event) => {
                   const id = (event.target as HTMLElement).closest<HTMLElement>(

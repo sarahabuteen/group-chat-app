@@ -59,9 +59,12 @@ export type Database = {
           club_id: string
           created_at: string
           creator_id: string | null
+          dm_pair: string | null
           id: string
+          is_dm: boolean
           is_private: boolean
-          name: string
+          last_message_at: string | null
+          name: string | null
           topic: string | null
         }
         ComputedFields: never
@@ -69,18 +72,24 @@ export type Database = {
           club_id: string
           created_at?: string
           creator_id?: string | null
+          dm_pair?: string | null
           id?: string
+          is_dm?: boolean
           is_private?: boolean
-          name: string
+          last_message_at?: string | null
+          name?: string | null
           topic?: string | null
         }
         Update: {
           club_id?: string
           created_at?: string
           creator_id?: string | null
+          dm_pair?: string | null
           id?: string
+          is_dm?: boolean
           is_private?: boolean
-          name?: string
+          last_message_at?: string | null
+          name?: string | null
           topic?: string | null
         }
         Relationships: [
@@ -312,6 +321,7 @@ export type Database = {
       leave_channel: { Args: { channel: string }; Returns: undefined }
       leave_club: { Args: { club: string }; Returns: undefined }
       mark_read: { Args: { channel: string; read_at: string }; Returns: string }
+      open_dm: { Args: { club: string; other: string }; Returns: string }
       unread_counts: {
         Args: Record<PropertyKey, never>
         Returns: {

@@ -35,9 +35,12 @@ export type Invite = {
   joined: boolean;
 };
 
+// A channel, or a direct message: a private channel with no name and two
+// people in it.
 export type Channel = {
   id: string;
   clubId: string;
+  // Empty for a DM, which goes by the other person's name.
   name: string;
   topic: string | null;
   isPrivate: boolean;
@@ -46,6 +49,9 @@ export type Channel = {
   memberIds: string[];
   // Null once the person who made it has gone.
   creatorId: string | null;
+  isDm: boolean;
+  // When its newest message was sent, if it has any.
+  lastMessageAt: string | null;
 };
 
 // What someone fills in to create a channel. Its name is already in the
@@ -173,6 +179,8 @@ export type DataSource = {
   ): Promise<void>;
   addChannelMember(channelId: string, profileId: string): Promise<void>;
   deleteChannel(channelId: string): Promise<void>;
+  // The DM with someone in a club, made if this is the first time.
+  openDm(clubId: string, profileId: string): Promise<string>;
   // Starts the live events for everything in the snapshot. Returns how to
   // stop them. Called again with a newer snapshot, it moves to that one,
   // keeping what's still wanted.

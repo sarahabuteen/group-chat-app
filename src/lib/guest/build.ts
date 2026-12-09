@@ -1,6 +1,6 @@
 import sample from "../../../data/sample-clubs.json";
 import script from "../../../data/guest-script.json";
-import type { Message, Presence } from "@/lib/chat/types";
+import type { Channel, Message, Presence } from "@/lib/chat/types";
 import type { GuestData, ScriptEvent } from "./types";
 
 // Runs on the server only (the route that serves the guest data). The
@@ -14,6 +14,8 @@ const SCRIPT_EVENTS = 3;
 type RawMessage = {
   id: string;
   channelId?: string;
+  // A message in a DM has this in place of a channel id.
+  conversationId?: string;
   authorId: string;
   parentId?: string | null;
   body: string;
@@ -49,19 +51,28 @@ export function buildGuestData(): GuestData {
     club.channels.map((channel) => ({ ...channel, clubId: club.id })),
   );
   const visible = allChannels.filter((c) => c.memberIds.includes(guestId));
-  const visibleIds = new Set(visible.map((c) => c.id));
+  // The guest's DMs with people. Its DMs with agents wait for the agent,
+  // and nobody else's DMs ever leave the server.
+  const dms = sample.directMessages.filter(
+    (dm) =>
+      dm.participantIds.includes(guestId) &&
+      !dm.participantIds.some((id) => agents.has(id)),
+  );
+  const visibleIds = new Set([...visible, ...dms].map((c) => c.id));
+  // A DM is a channel here, as it is for members.
+  const placeOf = (m: { channelId?: string; conversationId?: string }) =>
+    m.channelId ?? m.conversationId;
 
   const messages = (sample.messages as RawMessage[])
     .filter(
       (m) =>
-        m.channelId !== undefined &&
-        visibleIds.has(m.channelId) &&
+        visibleIds.has(placeOf(m) ?? "") &&
         !agents.has(m.authorId) &&
         !mentionsAgent(m.body),
     )
     .map((m): Message => ({
       id: m.id,
-      channelId: m.channelId!,
+      channelId: placeOf(m)!,
       authorId: m.authorId,
       parentId: m.parentId ?? null,
       body: m.body,
@@ -101,38 +112,51 @@ export function buildGuestData(): GuestData {
         .map((m) => m.userId)
         .filter((id) => id !== guestId && !agents.has(id)),
     })),
-    channels: visible.map((channel) => ({
-      id: channel.id,
-      clubId: channel.clubId,
-      name: channel.name,
-      topic: channel.topic,
-      isPrivate: channel.isPrivate,
-      isMember: true,
-      // People only, as for the club.
-      memberIds: channel.memberIds.filter(
-        (id) => id !== guestId && !agents.has(id),
+    channels: visible
+      .map((channel): Channel => ({
+        id: channel.id,
+        clubId: channel.clubId,
+        name: channel.name,
+        topic: channel.topic,
+        isPrivate: channel.isPrivate,
+        isMember: true,
+        // People only, as for the club.
+        memberIds: channel.memberIds.filter(
+          (id) => id !== guestId && !agents.has(id),
+        ),
+        creatorId: channel.creatorId,
+        isDm: false,
+        // Worked out in the browser, once the times have been moved.
+        lastMessageAt: null,
+      }))
+      .concat(
+        dms.map((dm): Channel => ({
+          id: dm.id,
+          clubId: dm.clubId,
+          name: "",
+          topic: null,
+          isPrivate: true,
+          isMember: true,
+          memberIds: dm.participantIds.filter((id) => id !== guestId),
+          creatorId: null,
+          isDm: true,
+          lastMessageAt: null,
+        })),
       ),
-      creatorId: channel.creatorId,
-    })),
     hiddenChannelIds: allChannels
       .filter((c) => !visibleIds.has(c.id))
       .map((c) => c.id),
     lastReadAt: Object.fromEntries(
-      // Rows for DMs carry a conversationId instead, and wait for DMs.
       (
         sample.readState as {
           userId: string;
           channelId?: string;
+          conversationId?: string;
           lastReadAt: string;
         }[]
       )
-        .filter(
-          (r) =>
-            r.userId === guestId &&
-            r.channelId !== undefined &&
-            visibleIds.has(r.channelId),
-        )
-        .map((r) => [r.channelId, iso(r.lastReadAt)]),
+        .filter((r) => r.userId === guestId && visibleIds.has(placeOf(r) ?? ""))
+        .map((r) => [placeOf(r), iso(r.lastReadAt)]),
     ),
     messages,
     script: (script.events as RawEvent[])

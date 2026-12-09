@@ -77,6 +77,8 @@ export type ChatState = {
   ): Promise<void>;
   addChannelMember(channelId: string, profileId: string): Promise<void>;
   deleteChannel(channelId: string): Promise<void>;
+  // The DM with someone in a club: resolves with its id once it's here.
+  openDm(clubId: string, profileId: string): Promise<string>;
   // Call when a channel comes on screen: decides where its "new" line goes.
   enterChannel(channelId: string): void;
   // Call as the newest message comes into view or leaves it.
@@ -382,6 +384,20 @@ export function createChatStore(source: DataSource) {
         changed(source.addChannelMember(channelId, profileId)),
       deleteChannel: (channelId) => changed(source.deleteChannel(channelId)),
 
+      async openDm(clubId, profileId) {
+        // One that's already here needs no round trip.
+        const existing = get().channels.find(
+          (c) =>
+            c.isDm &&
+            c.isMember &&
+            c.clubId === clubId &&
+            c.memberIds.includes(profileId),
+        );
+        return existing
+          ? existing.id
+          : changed(source.openDm(clubId, profileId));
+      },
+
       enterChannel(channelId) {
         set((state) => {
           const unread = state.unread[channelId];
@@ -519,6 +535,21 @@ export function createChatStore(source: DataSource) {
                     },
                   }
                 : state.unread,
+              // A confirmed message newer than any here moves its DM up
+              // the list.
+              channels:
+                message.status ||
+                state.channels.every(
+                  (c) =>
+                    c.id !== message.channelId ||
+                    (c.lastMessageAt ?? "") >= message.createdAt,
+                )
+                  ? state.channels
+                  : state.channels.map((c) =>
+                      c.id === message.channelId
+                        ? { ...c, lastMessageAt: message.createdAt }
+                        : c,
+                    ),
               // The first unread message in an open channel gets the line.
               markers:
                 counts && unread.count === 0

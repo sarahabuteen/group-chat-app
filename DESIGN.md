@@ -467,6 +467,8 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 
 **Reading without joining.** A public channel you haven't joined shows its messages with a bar where the composer would be: `card` with a 1px `rule` line above, a sentence in `text-sm` `ink`, and a `button-primary` "Join channel".
 
+**Direct messages.** Under the channels, a "Direct messages" section lists your conversations, most recent first: the same row as a channel, with the person's 1.25rem avatar and presence mark in place of the `#`, and one `badge` in `accent` for unread (every message in a DM is for you, so there's no separate mention badge). Under it, the member list is how you start one: each person's row is a button, with the same hover as a channel row. A DM's header shows the person's avatar and name in place of the `#` and channel name, and has no topic or members button.
+
 **Not covered here.** Forms (sign-up, settings, creating a club or a meet-up), dialogs and confirmations, the emoji picker, link preview cards, the full-size photo viewer, search results, thread summaries, loading skeletons and an empty channel are yours to design. Keep them on the system: fields like the composer (a `rule-control` border that turns `club-ink` on focus), with a `text-sm-strong` label above and errors in `text-sm` `danger` below; dialogs and popovers on `ground` with `lg` corners, `elevation-lg` and a 1px `rule` ring, dialogs over a 40% `shell` scrim at every width; skeletons in `card`. Search results need a highlight for matched terms that isn't `mention`, which means "@person". When you design one of these, add it here.
 
 ## Do's and Don'ts
