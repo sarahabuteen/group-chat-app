@@ -274,6 +274,32 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      club_invite: {
+        Args: { code: string }
+        Returns: {
+          accent_color: string
+          club_color: string
+          color_pair: string
+          crest: string
+          description: string
+          id: string
+          joined: boolean
+          members: number
+          name: string
+        }[]
+      }
+      create_club: {
+        Args: {
+          color_pair: string
+          crest: string
+          description: string
+          name: string
+        }
+        Returns: string
+      }
+      delete_club: { Args: { club: string }; Returns: undefined }
+      join_club: { Args: { code: string }; Returns: string }
+      leave_club: { Args: { club: string }; Returns: undefined }
       mark_read: { Args: { channel: string; read_at: string }; Returns: string }
       unread_counts: {
         Args: Record<PropertyKey, never>
@@ -283,6 +309,16 @@ export type Database = {
           mentions: number
           unread: number
         }[]
+      }
+      update_club: {
+        Args: {
+          club: string
+          color_pair: string
+          crest: string
+          description: string
+          name: string
+        }
+        Returns: undefined
       }
     }
     Enums: {

@@ -114,6 +114,8 @@ export function createSupabaseSource(): DataSource {
           memberIds: clubMembers
             .filter((m) => m.club_id === club.id)
             .map((m) => m.profile_id),
+          ownerId: club.owner_id,
+          inviteCode: club.invite_code,
         })),
         channels: channels.map((channel): Channel => ({
           id: channel.id,
@@ -174,6 +176,62 @@ export function createSupabaseSource(): DataSource {
           read_at: lastReadAt,
         }),
       );
+    },
+
+    async createClub({ name, description, crest, pair }) {
+      return unwrap(
+        await supabase.rpc("create_club", {
+          name,
+          description,
+          crest,
+          color_pair: pair,
+        }),
+      );
+    },
+
+    async loadInvite(code) {
+      const [row] = unwrap(await supabase.rpc("club_invite", { code }));
+      if (!row) return null;
+      return {
+        club: {
+          id: row.id,
+          name: row.name,
+          description: row.description,
+          crest: row.crest,
+          colors: {
+            pair: row.color_pair,
+            club: row.club_color,
+            accent: row.accent_color,
+          },
+        },
+        members: row.members,
+        joined: row.joined,
+      };
+    },
+
+    async joinClub(code) {
+      return unwrap(await supabase.rpc("join_club", { code }));
+    },
+
+    async leaveClub(clubId) {
+      const { error } = await supabase.rpc("leave_club", { club: clubId });
+      if (error) throw error;
+    },
+
+    async updateClub(clubId, { name, description, crest, pair }) {
+      const { error } = await supabase.rpc("update_club", {
+        club: clubId,
+        name,
+        description,
+        crest,
+        color_pair: pair,
+      });
+      if (error) throw error;
+    },
+
+    async deleteClub(clubId) {
+      const { error } = await supabase.rpc("delete_club", { club: clubId });
+      if (error) throw error;
     },
 
     async sendMessage({ channelId, body, clientId, parentId }, authorId) {
@@ -305,6 +363,9 @@ export function createSupabaseSource(): DataSource {
             .channel(name, {
               config: { private: true, presence: { key: snapshot.me.id } },
             })
+            .on("broadcast", { event: "changed" }, () =>
+              onEvent({ type: "changed" }),
+            )
             .on("presence", { event: "sync" }, () => {
               const now = new Set(Object.keys(topic.presenceState()));
               for (const id of now)

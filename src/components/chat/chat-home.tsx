@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { useBasePath, useChat } from "@/components/chat/chat-provider";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 
 // Opens straight into a conversation: the first channel of the first club.
 export function ChatHome() {
@@ -33,9 +34,12 @@ export function ChatHome() {
         Hello, {me?.displayName}
       </h1>
       <p className="text-base text-ink-2">
-        You&apos;re not in any clubs yet. Starting and joining clubs is coming
-        soon.
+        You&apos;re not in any clubs yet. Start one, or open an invite link
+        someone has sent you.
       </p>
+      <Link href={`${basePath}/new`} className={buttonClass()}>
+        Start a club
+      </Link>
       <form action={signOut}>
         <Button type="submit" variant="secondary">
           Sign out

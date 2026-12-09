@@ -18,6 +18,16 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const field = (formData: FormData, name: string) =>
   String(formData.get(name) ?? "");
 
+// Where to go once signed in: the page they were sent here from, if it's
+// one of the app's own. Anything else (another site, a tricky path) is
+// ignored.
+function destination(formData: FormData) {
+  const next = field(formData, "next");
+  return /^\/app\/[A-Za-z0-9/_-]*$/.test(next) && !next.includes("//")
+    ? next
+    : "/app";
+}
+
 export async function signUp(
   _previous: AuthState,
   formData: FormData,
@@ -65,7 +75,7 @@ export async function signUp(
       message: `Check ${email} for a link to confirm your account.`,
     };
 
-  redirect("/app");
+  redirect(destination(formData));
 }
 
 export async function signIn(
@@ -93,10 +103,13 @@ export async function signIn(
     if (error.code === "invalid_credentials")
       // The same message either way, so it doesn't say which emails exist.
       return { message: "That email or password isn't right.", values };
-    return { message: "We couldn't sign you in. Try again in a moment.", values };
+    return {
+      message: "We couldn't sign you in. Try again in a moment.",
+      values,
+    };
   }
 
-  redirect("/app");
+  redirect(destination(formData));
 }
 
 export async function signOut() {

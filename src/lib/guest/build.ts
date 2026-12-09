@@ -93,6 +93,9 @@ export function buildGuestData(): GuestData {
       description: club.description,
       crest: club.crest,
       colors: club.colors,
+      ownerId: club.ownerId,
+      // The sample invite codes are public, and guests can't invite.
+      inviteCode: "",
       // People only: the guest and the club's agent aren't counted.
       memberIds: club.members
         .map((m) => m.userId)

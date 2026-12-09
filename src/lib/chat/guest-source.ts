@@ -2,6 +2,10 @@ import type { GuestData } from "@/lib/guest/types";
 import { PAGE_SIZE } from "./types";
 import type { DataSource, Message, Unread } from "./types";
 
+const membersOnly = async (): Promise<never> => {
+  throw new Error("Sign up to do this");
+};
+
 // The guests' source: a copy of the sample data held in this tab. Nothing
 // reaches the database or storage, and a reload starts again.
 export function createGuestSource(): DataSource {
@@ -101,6 +105,14 @@ export function createGuestSource(): DataSource {
     async markRead(channelId, at) {
       if (at > lastReadAt[channelId]) lastReadAt[channelId] = at;
     },
+
+    // Clubs are real things in the database, which guests never touch.
+    createClub: membersOnly,
+    loadInvite: membersOnly,
+    joinClub: membersOnly,
+    leaveClub: membersOnly,
+    updateClub: membersOnly,
+    deleteClub: membersOnly,
 
     async sendMessage({ channelId, body, clientId, parentId }, authorId) {
       const message: Message = {

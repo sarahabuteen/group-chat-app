@@ -56,7 +56,7 @@ These are the product and design choices I made where the spec left room for int
 
 **The problem I was solving:**
 
-**My approach:**
+**My approach:** A narrow column of club tiles is always there (a row along the top on phones), each in its club's own colors, so you know where you are by color before you read a word. A tile shows a white dot when anything is unread and a count when someone has mentioned you, so "something new" and "someone needs you" look different from across the room; the club's next meet-up joins it in stage 4. Inside a club the list has two sections: channels in alphabetical order, so each one always sits in the same place, then direct messages with the most recent first. Unread rows go bold with a count but never move, because a list that reshuffles under your thumb is worse than one you have to scan. The list shows only the channels you're in; a "Browse channels" row opens every public channel with its topic and member count, which keeps a club with thirty channels as easy as one with five. On phones it's a list you go back to, with the unread count for the rest of the club on the back button. A quick switcher (Ctrl/Cmd+K) jumps to any channel, DM or club by typing a few letters. *(Decided at the start of stage 3; the quick switcher and DMs land during it.)*
 
 **Why I chose this approach:**
 

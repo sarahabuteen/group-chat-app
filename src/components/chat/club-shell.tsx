@@ -1,8 +1,8 @@
 "use client";
 
-import { Hash, Lock, LogOut } from "lucide-react";
+import { Hash, Lock, LogOut, Plus, Settings } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSelectedLayoutSegment } from "next/navigation";
 import type { CSSProperties, ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { UsualsMark } from "@/components/usuals-mark";
@@ -32,6 +32,9 @@ export function ClubShell({ children }: { children: ReactNode }) {
   }>();
   const basePath = useBasePath();
   const club = useChat((state) => state.clubs.find((c) => c.id === clubId));
+  // On phones, the list is the club's own page; anything inside the club
+  // (a conversation, its settings) takes the whole screen.
+  const inConversation = useSelectedLayoutSegment() !== null;
 
   if (!club) {
     return (
@@ -48,8 +51,6 @@ export function ClubShell({ children }: { children: ReactNode }) {
       </main>
     );
   }
-
-  const inConversation = Boolean(channelId);
 
   return (
     <div
@@ -77,6 +78,7 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
   const channels = useChat((state) => state.channels);
   const unread = useChat((state) => state.unread);
   const basePath = useBasePath();
+  const guest = useIsGuest();
 
   return (
     <nav
@@ -91,8 +93,12 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
       <ul className="flex gap-3 tablet:flex-col">
         {clubs.map((club) => {
           const current = club.id === currentId;
-          const hasUnread = channels.some(
-            (c) => c.clubId === club.id && unread[c.id]?.count > 0,
+          const mine = channels.filter((c) => c.clubId === club.id);
+          const hasUnread = mine.some((c) => unread[c.id]?.count > 0);
+          // A mention is the louder of the two: a count, not a dot.
+          const mentions = mine.reduce(
+            (sum, c) => sum + (unread[c.id]?.mentions ?? 0),
+            0,
           );
           return (
             <li key={club.id} className="relative flex">
@@ -105,7 +111,11 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
               <Link
                 href={`${basePath}/${club.id}`}
                 aria-label={
-                  hasUnread ? `${club.name}, unread messages` : club.name
+                  mentions > 0
+                    ? `${club.name}, ${mentions} ${mentions === 1 ? "mention" : "mentions"}`
+                    : hasUnread
+                      ? `${club.name}, unread messages`
+                      : club.name
                 }
                 aria-current={current ? "true" : undefined}
                 data-club={club.colors.pair}
@@ -114,16 +124,36 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
               >
                 <Crest crest={club.crest} size={22} />
               </Link>
-              {hasUnread && (
+              {mentions > 0 ? (
                 <span
                   aria-hidden="true"
-                  className="absolute -top-1 -right-1 h-3 w-3 rounded-full bg-white ring-2 ring-shell"
-                />
+                  className={`${badge} absolute -top-1.5 -right-1.5 bg-accent text-on-accent ring-2 ring-shell`}
+                  data-club={club.colors.pair}
+                  style={clubColors(club)}
+                >
+                  {mentions > 99 ? "99+" : mentions}
+                </span>
+              ) : (
+                hasUnread && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-1 -right-1 h-3 w-3 rounded-full bg-white ring-2 ring-shell"
+                  />
+                )
               )}
             </li>
           );
         })}
       </ul>
+      {/* Guests can't start a club: for them this is the way to sign up. */}
+      <Link
+        href={guest ? "/sign-up" : `${basePath}/new`}
+        aria-label={guest ? "Sign up to start a club" : "Start a club"}
+        title={guest ? "Sign up to start a club" : "Start a club"}
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-shell-line text-shell-text outline-offset-2 outline-white transition-colors duration-(--motion) ease-out hover:border-shell-text focus-visible:outline-2"
+      >
+        <Plus size={22} strokeWidth={1.75} aria-hidden="true" />
+      </Link>
     </nav>
   );
 }
@@ -157,6 +187,16 @@ function ChannelList({
             {members} {members === 1 ? "member" : "members"}
           </p>
         </div>
+        {!guest && (
+          <Link
+            href={`${basePath}/${club.id}/settings`}
+            aria-label="Club settings and invite link"
+            title="Club settings and invite link"
+            className="ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep hover:text-on-club focus-visible:outline-2 tablet:h-9 tablet:w-9"
+          >
+            <Settings size={20} strokeWidth={1.75} aria-hidden="true" />
+          </Link>
+        )}
       </header>
 
       <nav
