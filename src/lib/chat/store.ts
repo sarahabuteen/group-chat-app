@@ -10,6 +10,8 @@ import type {
   Connection,
   DataSource,
   Invite,
+  Meetup,
+  MeetupDraft,
   Message,
   Page,
   Presence,
@@ -36,6 +38,8 @@ export type ChatState = {
   profiles: Record<string, Profile>;
   clubs: Club[];
   channels: Channel[];
+  // Each channel's current meet-up, by channel id.
+  meetups: Record<string, Meetup>;
   // Per channel, oldest first. Missing until the channel has been opened.
   messages: Record<string, Message[]>;
   // Per channel, whether older messages are left to load. Missing until
@@ -83,6 +87,13 @@ export type ChatState = {
   ): Promise<void>;
   addChannelMember(channelId: string, profileId: string): Promise<void>;
   deleteChannel(channelId: string): Promise<void>;
+  // Meet-ups: each resolves once the change shows here.
+  planMeetup(channelId: string, draft: MeetupDraft): Promise<void>;
+  updateMeetup(meetupId: string, draft: MeetupDraft): Promise<void>;
+  cancelMeetup(meetupId: string, reason: string): Promise<void>;
+  // Says you're going to a channel's meet-up, or takes it back. Shows at
+  // once, and is undone if the source refuses it.
+  toggleRsvp(channelId: string): Promise<void>;
   updateProfile(draft: ProfileDraft): Promise<void>;
   // The DM with someone in a club: resolves with its id once it's here.
   openDm(clubId: string, profileId: string): Promise<string>;
@@ -305,6 +316,9 @@ export function createChatStore(source: DataSource) {
         profiles: Object.fromEntries(snapshot.profiles.map((p) => [p.id, p])),
         clubs: snapshot.clubs,
         channels: snapshot.channels,
+        meetups: Object.fromEntries(
+          snapshot.meetups.map((m) => [m.channelId, m]),
+        ),
         unread: snapshot.unread,
         threadReads: { ...snapshot.threadReads, ...get().threadReads },
       });
@@ -350,6 +364,7 @@ export function createChatStore(source: DataSource) {
       profiles: {},
       clubs: [],
       channels: [],
+      meetups: {},
       messages: {},
       history: {},
       unread: {},
@@ -526,6 +541,28 @@ export function createChatStore(source: DataSource) {
         await deliver(optimistic);
       },
 
+      planMeetup: (channelId, draft) =>
+        changed(source.planMeetup(channelId, draft)),
+      updateMeetup: (meetupId, draft) =>
+        changed(source.updateMeetup(meetupId, draft)),
+      cancelMeetup: (meetupId, reason) =>
+        changed(source.cancelMeetup(meetupId, reason)),
+
+      async toggleRsvp(channelId) {
+        const me = get().me;
+        const meetup = get().meetups[channelId];
+        if (!me || !meetup) return;
+        const going = !meetup.goingIds.includes(me.id);
+        const rsvp = { meetupId: meetup.id, profileId: me.id };
+        get().applyEvent({ type: "rsvp", ...rsvp, going });
+        try {
+          await source.setRsvp(meetup, going, me.id);
+        } catch (error) {
+          get().applyEvent({ type: "rsvp", ...rsvp, going: !going });
+          throw error;
+        }
+      },
+
       async toggleReaction(channelId, messageId, emoji) {
         const me = get().me;
         const message = get().messages[channelId]?.find(
@@ -676,6 +713,30 @@ export function createChatStore(source: DataSource) {
             message.authorId !== get().me?.id
           )
             refreshUnreadSoon();
+          return;
+        }
+
+        if (event.type === "rsvp") {
+          const { meetupId, profileId, going } = event;
+          set((state) => {
+            const meetup = Object.values(state.meetups).find(
+              (m) => m.id === meetupId,
+            );
+            // An echo of what's already here, or a meet-up that's gone.
+            if (!meetup || meetup.goingIds.includes(profileId) === going)
+              return state;
+            return {
+              meetups: {
+                ...state.meetups,
+                [meetup.channelId]: {
+                  ...meetup,
+                  goingIds: going
+                    ? [...meetup.goingIds, profileId]
+                    : meetup.goingIds.filter((id) => id !== profileId),
+                },
+              },
+            };
+          });
           return;
         }
 

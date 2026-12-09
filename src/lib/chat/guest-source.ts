@@ -5,6 +5,7 @@ import { PAGE_SIZE } from "./types";
 import type {
   Channel,
   DataSource,
+  Meetup,
   LiveHandlers,
   Message,
   Snapshot,
@@ -27,6 +28,21 @@ export function createGuestSource(): DataSource {
   let channels: Channel[] = [];
   let live: LiveHandlers | null = null;
   let stop: (() => void) | null = null;
+  // Each channel's meet-up, with whatever the guest has planned or changed.
+  let meetups: Meetup[] = [];
+
+  function rsvp(meetupId: string, profileId: string, going: boolean) {
+    meetups = meetups.map((m) =>
+      m.id !== meetupId || m.goingIds.includes(profileId) === going
+        ? m
+        : {
+            ...m,
+            goingIds: going
+              ? [...m.goingIds, profileId]
+              : m.goingIds.filter((id) => id !== profileId),
+          },
+    );
+  }
 
   async function snapshot(loaded: GuestData): Promise<Snapshot> {
     return {
@@ -43,6 +59,7 @@ export function createGuestSource(): DataSource {
             .sort()
             .at(-1) ?? null,
       })),
+      meetups,
       unread: await loadUnread(),
       threadReads: { ...threadReads },
     };
@@ -129,6 +146,14 @@ export function createGuestSource(): DataSource {
           : arrived;
 
       channels = loaded.channels;
+      // The sample clubs meet wherever the guest is: their meet-ups keep
+      // their distance from now, and read in the guest's own time zone.
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      meetups = loaded.meetups.map((m) => ({
+        ...m,
+        startsAt: moved(m.startsAt),
+        timeZone,
+      }));
       return snapshot(loaded);
     },
 
@@ -161,6 +186,38 @@ export function createGuestSource(): DataSource {
 
     async markRead(channelId, at) {
       if (at > lastReadAt[channelId]) lastReadAt[channelId] = at;
+    },
+
+    // A guest's meet-ups live in this tab, like everything else they do.
+    async planMeetup(channelId, draft) {
+      if (!data) return;
+      meetups = [
+        ...meetups.filter((m) => m.channelId !== channelId),
+        {
+          ...draft,
+          id: crypto.randomUUID(),
+          channelId,
+          organizerId: data.me.id,
+          goingIds: [data.me.id],
+          canceledReason: null,
+        },
+      ];
+    },
+
+    async updateMeetup(meetupId, draft) {
+      meetups = meetups.map((m) =>
+        m.id === meetupId ? { ...m, ...draft } : m,
+      );
+    },
+
+    async cancelMeetup(meetupId, reason) {
+      meetups = meetups.map((m) =>
+        m.id === meetupId ? { ...m, canceledReason: reason } : m,
+      );
+    },
+
+    async setRsvp({ id }, going, profileId) {
+      rsvp(id, profileId, going);
     },
 
     async markThreadRead(parentId, at) {
@@ -248,6 +305,8 @@ export function createGuestSource(): DataSource {
         setTimeout(() => {
           if (event.type === "reaction")
             react(event.messageId, event.emoji, event.profileId, event.on);
+          if (event.type === "rsvp")
+            rsvp(event.meetupId, event.profileId, event.going);
           if (event.type !== "message") return live?.onEvent(event);
           const message = {
             ...event.message,

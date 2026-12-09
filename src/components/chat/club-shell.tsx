@@ -1,5 +1,6 @@
 "use client";
 
+import { meetupWhen } from "@/lib/chat/meetup-time";
 import { Hash, Lock, LogOut, Plus, Search, Settings } from "lucide-react";
 import Link from "next/link";
 import {
@@ -15,6 +16,7 @@ import { Avatar } from "./avatar";
 import { useBasePath, useChat, useIsGuest } from "./chat-provider";
 import { Crest } from "./crest";
 import { openQuickSwitcher } from "./quick-switcher";
+import { useNow } from "./use-now";
 
 // A club's two stored colors; tokens.css derives the rest inside [data-club].
 const clubColors = (club: Club) =>
@@ -82,6 +84,8 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
   const clubs = useChat((state) => state.clubs);
   const channels = useChat((state) => state.channels);
   const unread = useChat((state) => state.unread);
+  const meetups = useChat((state) => state.meetups);
+  const now = useNow(60_000);
   const basePath = useBasePath();
   const guest = useIsGuest();
 
@@ -107,8 +111,19 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
             (sum, c) => sum + (unread[c.id]?.mentions ?? 0),
             0,
           );
+          // The club's next meet-up, from the channels this person can see.
+          const next = mine
+            .map((c) => meetups[c.id])
+            .filter(
+              (m) => m && !m.canceledReason && Date.parse(m.startsAt) > now,
+            )
+            .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
+          const when = next && meetupWhen(next.startsAt, next.timeZone, now);
           return (
-            <li key={club.id} className="relative flex">
+            <li
+              key={club.id}
+              className="relative flex flex-col items-center gap-1"
+            >
               {current && (
                 <span
                   aria-hidden="true"
@@ -117,13 +132,13 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
               )}
               <Link
                 href={`${basePath}/${club.id}`}
-                aria-label={
+                aria-label={`${
                   mentions > 0
                     ? `${club.name}, ${mentions} ${mentions === 1 ? "mention" : "mentions"}`
                     : hasUnread
                       ? `${club.name}, unread messages`
                       : club.name
-                }
+                }${when ? `. Next meet-up: ${when.spoken}` : ""}`}
                 aria-current={current ? "true" : undefined}
                 data-club={club.colors.pair}
                 style={clubColors(club)}
@@ -131,6 +146,18 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
               >
                 <Crest crest={club.crest} size={22} />
               </Link>
+              {/* "TONIGHT 19:00" on the day, "FRI 13 NOV" before it. */}
+              {when && (
+                <span
+                  aria-hidden="true"
+                  className="w-14 text-center font-display text-display-2xs text-shell-text uppercase"
+                >
+                  {when.day}{" "}
+                  <span className="whitespace-nowrap">
+                    {when.state === "today" ? when.time : when.date}
+                  </span>
+                </span>
+              )}
               {mentions > 0 ? (
                 <span
                   aria-hidden="true"

@@ -90,6 +90,31 @@ export type Message = {
   status?: "sending" | "failed";
 };
 
+// A channel's meet-up: the next one, or the last if nothing's been planned
+// since.
+export type Meetup = {
+  id: string;
+  channelId: string;
+  title: string;
+  place: string;
+  // The club's own measure: "8.2 km", "Ch. 1-12", "147 min".
+  measure: string;
+  // The instant it starts, and the time zone of the place it happens in:
+  // its day and clock time are read in that zone, for everyone.
+  startsAt: string;
+  timeZone: string;
+  // Null once the organizer has gone.
+  organizerId: string | null;
+  goingIds: string[];
+  canceledReason: string | null;
+};
+
+// What someone fills in to plan a meet-up, or change one.
+export type MeetupDraft = Pick<
+  Meetup,
+  "title" | "place" | "measure" | "startsAt" | "timeZone"
+>;
+
 export type Reaction = {
   emoji: string;
   // Who reacted with it, first to last.
@@ -127,6 +152,8 @@ export type Snapshot = {
   profiles: Profile[];
   clubs: Club[];
   channels: Channel[];
+  // Each channel's current meet-up, for the channels that have one.
+  meetups: Meetup[];
   // By channel id, for the channels this person is in.
   unread: Record<string, Unread>;
   // Where this person has read up to in each thread they've opened, by
@@ -155,6 +182,8 @@ export type ChatEvent =
       profileId: string;
       on: boolean;
     }
+  // Someone said they're going to a meet-up, or that they aren't after all.
+  | { type: "rsvp"; meetupId: string; profileId: string; going: boolean }
   // A club or a channel, or who's in it, changed: load everything again.
   | { type: "changed" }
   // This person read a channel up to here, on this device or another.
@@ -241,6 +270,18 @@ export type DataSource = {
   ): Promise<void>;
   addChannelMember(channelId: string, profileId: string): Promise<void>;
   deleteChannel(channelId: string): Promise<void>;
+  // Meet-ups. Planning rejects with `code: "23505"` if the channel already
+  // has one coming up.
+  planMeetup(channelId: string, draft: MeetupDraft): Promise<void>;
+  updateMeetup(meetupId: string, draft: MeetupDraft): Promise<void>;
+  cancelMeetup(meetupId: string, reason: string): Promise<void>;
+  // Says this person is going, or isn't. Doing either twice changes
+  // nothing.
+  setRsvp(
+    meetup: Pick<Meetup, "id" | "channelId">,
+    going: boolean,
+    profileId: string,
+  ): Promise<void>;
   updateProfile(draft: ProfileDraft): Promise<void>;
   // The DM with someone in a club, made if this is the first time.
   openDm(clubId: string, profileId: string): Promise<string>;

@@ -11,6 +11,7 @@ import { Avatar } from "./avatar";
 import { useBasePath, useChat, useIsGuest } from "./chat-provider";
 import { Composer } from "./composer";
 import { ConnectionBar } from "./connection-bar";
+import { MeetupRow } from "./meetup-row";
 import { MessageList } from "./message-list";
 import { ThreadPanel } from "./thread";
 import { TypingLine } from "./typing-line";
@@ -145,6 +146,9 @@ export function Conversation({
             </Link>
           )}
         </header>
+
+        {/* A DM is two people: they don't need a fixture board. */}
+        {!channel.isDm && <MeetupRow channel={channel} />}
 
         {/* The bar lies over the top of the list, so it never moves it. */}
         <div className="relative flex min-h-0 flex-1 flex-col">

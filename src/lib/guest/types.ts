@@ -2,6 +2,7 @@ import type {
   Channel,
   ChatEvent,
   Club,
+  Meetup,
   Message,
   Presence,
   Profile,
@@ -34,5 +35,7 @@ export type GuestData = {
   // is all read.
   lastReadAt: Record<string, string>;
   messages: Message[];
+  // Each channel's meet-up, for the channels the guest is in.
+  meetups: Meetup[];
   script: ScriptEvent[];
 };

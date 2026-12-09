@@ -1,6 +1,6 @@
 import sample from "../../../data/sample-clubs.json";
 import script from "../../../data/guest-script.json";
-import type { Channel, Message, Presence } from "@/lib/chat/types";
+import type { Channel, Meetup, Message, Presence } from "@/lib/chat/types";
 import type { GuestData, ScriptEvent } from "./types";
 
 // Runs on the server only (the route that serves the guest data). The
@@ -31,6 +31,8 @@ type RawEvent = {
   userId?: string;
   messageId?: string;
   emoji?: string;
+  meetupId?: string;
+  going?: boolean;
   presence?: string;
   channelId?: string;
   parentId?: string;
@@ -96,6 +98,23 @@ export function buildGuestData(): GuestData {
   for (const e of script.events as RawEvent[])
     if (e.message?.channelId && visibleIds.has(e.message.channelId))
       channelOf.set(e.message.id, e.message.channelId);
+
+  // Only the meet-ups of channels the guest is in, and only people going.
+  const meetups = sample.meetups
+    .filter((m) => visibleIds.has(m.channelId))
+    .map((m): Meetup => ({
+      id: m.id,
+      channelId: m.channelId,
+      title: m.title,
+      place: m.place,
+      measure: m.measure,
+      startsAt: iso(m.startsAt),
+      timeZone: m.timeZone,
+      organizerId: m.organizerId,
+      goingIds: m.goingIds.filter((id) => !agents.has(id)),
+      canceledReason: m.canceledReason,
+    }));
+  const meetupIds = new Set(meetups.map((m) => m.id));
 
   return {
     now: iso(sample.now),
@@ -177,6 +196,7 @@ export function buildGuestData(): GuestData {
         .map((r) => [placeOf(r), iso(r.lastReadAt)]),
     ),
     messages,
+    meetups,
     script: (script.events as RawEvent[])
       .filter(
         (e) =>
@@ -185,7 +205,7 @@ export function buildGuestData(): GuestData {
           !mentionsAgent(e.message?.body ?? ""),
       )
       .slice(0, SCRIPT_EVENTS)
-      .flatMap((e) => toScriptEvent(e, visibleIds, channelOf)),
+      .flatMap((e) => toScriptEvent(e, visibleIds, channelOf, meetupIds)),
   };
 }
 
@@ -195,7 +215,21 @@ function toScriptEvent(
   e: RawEvent,
   visibleIds: Set<string>,
   channelOf: Map<string, string>,
+  meetupIds: Set<string>,
 ): ScriptEvent[] {
+  if (e.type === "rsvp" && e.userId && e.meetupId && meetupIds.has(e.meetupId))
+    return [
+      {
+        at: e.at,
+        event: {
+          type: "rsvp",
+          meetupId: e.meetupId,
+          profileId: e.userId,
+          going: e.going !== false,
+        },
+      },
+    ];
+
   if (e.type === "presence" && e.userId && e.presence)
     return [
       {

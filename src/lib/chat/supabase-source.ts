@@ -9,6 +9,7 @@ import type {
   Connection,
   DataSource,
   LiveHandlers,
+  Meetup,
   Message,
   Profile,
   Unread,
@@ -188,6 +189,30 @@ export function createSupabaseSource(): DataSource {
             ? iso(channel.last_message_at)
             : null,
         })),
+        // The newest meet-up in each channel is the one it shows.
+        meetups: [
+          ...new Map(
+            unwrap(
+              await supabase
+                .from("meetups")
+                .select("*, meetup_rsvps(profile_id, created_at)")
+                .order("created_at"),
+            ).map((row) => [row.channel_id, row]),
+          ).values(),
+        ].map((row): Meetup => ({
+          id: row.id,
+          channelId: row.channel_id,
+          title: row.title,
+          place: row.place,
+          measure: row.measure,
+          startsAt: iso(row.starts_at),
+          timeZone: row.time_zone,
+          organizerId: row.organizer_id,
+          goingIds: [...row.meetup_rsvps]
+            .sort((a, b) => a.created_at.localeCompare(b.created_at))
+            .map((rsvp) => rsvp.profile_id),
+          canceledReason: row.canceled_reason,
+        })),
         unread,
         threadReads: Object.fromEntries(
           unwrap(
@@ -247,6 +272,50 @@ export function createSupabaseSource(): DataSource {
           read_at: lastReadAt,
         }),
       );
+    },
+
+    async planMeetup(channelId, draft) {
+      unwrap(
+        await supabase.rpc("plan_meetup", {
+          channel: channelId,
+          title: draft.title,
+          place: draft.place,
+          measure: draft.measure,
+          starts_at: draft.startsAt,
+          time_zone: draft.timeZone,
+        }),
+      );
+    },
+
+    async updateMeetup(meetupId, draft) {
+      const { error } = await supabase.rpc("update_meetup", {
+        meetup: meetupId,
+        title: draft.title,
+        place: draft.place,
+        measure: draft.measure,
+        starts_at: draft.startsAt,
+        time_zone: draft.timeZone,
+      });
+      if (error) throw error;
+    },
+
+    async cancelMeetup(meetupId, reason) {
+      const { error } = await supabase.rpc("cancel_meetup", {
+        meetup: meetupId,
+        reason,
+      });
+      if (error) throw error;
+    },
+
+    async setRsvp({ id, channelId }, going, profileId) {
+      const rsvps = supabase.from("meetup_rsvps");
+      const { error } = going
+        ? await rsvps.upsert(
+            { meetup_id: id, channel_id: channelId, profile_id: profileId },
+            { ignoreDuplicates: true },
+          )
+        : await rsvps.delete().eq("meetup_id", id).eq("profile_id", profileId);
+      if (error) throw error;
     },
 
     async markThreadRead(parentId, lastReadAt) {
@@ -540,6 +609,15 @@ export function createSupabaseSource(): DataSource {
                   live?.onEvent({
                     type: "message",
                     message: toMessage(payload.record),
+                  });
+              })
+              .on("broadcast", { event: "rsvp" }, ({ payload }) => {
+                if (typeof payload?.meetup_id === "string")
+                  live?.onEvent({
+                    type: "rsvp",
+                    meetupId: payload.meetup_id,
+                    profileId: payload.profile_id,
+                    going: payload.going === true,
                   });
               })
               // Sent by the database, so it can be believed.
