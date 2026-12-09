@@ -8,10 +8,17 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type PointerEvent,
 } from "react";
 import type { Message } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
 import { useChat } from "./chat-provider";
+import {
+  ActionBar,
+  MessageSheet,
+  Reactions,
+  type Acting,
+} from "./message-actions";
 import { MessageBody } from "./message-body";
 
 const GROUP_WINDOW = 5 * 60 * 1000;
@@ -19,6 +26,10 @@ const GROUP_WINDOW = 5 * 60 * 1000;
 const NEAR_BOTTOM = 120;
 // How close to the top starts loading the page before.
 const NEAR_TOP = 400;
+// How long a finger rests on a message before its actions open, and how
+// far it can drift in that time and still count as resting.
+const HOLD = 500;
+const HOLD_DRIFT = 10;
 // The space left above the "new" line when a channel opens on it.
 const NEW_LINE_GAP = 48;
 
@@ -68,7 +79,13 @@ export function MessageList({
   const entry = useChat((state) => state.entries[channelId]);
   const unread = useChat((state) => state.unread[channelId]?.count ?? 0);
   const reading = useChat((state) => state.reading === channelId);
+  // Reading a public channel without joining it means looking, not reacting.
+  const canReact = useChat(
+    (state) => state.channels.find((c) => c.id === channelId)?.isMember,
+  );
+  const [acting, setActing] = useState<Acting | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   // The list's height the last time it was drawn, to hold the reader's
   // place when older messages are added above them.
@@ -92,6 +109,12 @@ export function MessageList({
     if (!row.matches("[data-message]")) return;
     if (event.key === "Escape") {
       document.getElementById(composerId(channelId))?.focus();
+      return;
+    }
+    // The same actions a press and hold opens, for a keyboard.
+    if (event.key === "Enter" && row.dataset.sent !== undefined) {
+      event.preventDefault();
+      setActing({ clientId: row.dataset.message!, view: "actions" });
       return;
     }
     const rows = [
@@ -170,6 +193,19 @@ export function MessageList({
     nearBottom.current = true;
   }, [channelId]);
 
+  // Anything that makes the list taller without adding a message (a first
+  // reaction under the newest one) keeps the newest in view too.
+  useEffect(() => {
+    if (!content.current) return;
+    const observer = new ResizeObserver(() => {
+      const element = scroller.current;
+      if (element && nearBottom.current)
+        element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(content.current);
+    return () => observer.disconnect();
+  }, []);
+
   // Each time the channel comes on screen: land on the newest message,
   // unless that would skip past unread ones. Then start at the "new" line.
   useLayoutEffect(() => {
@@ -215,7 +251,10 @@ export function MessageList({
         // the same way in every browser.
         className="min-h-0 flex-1 overflow-y-auto px-4 py-4 [overflow-anchor:none] tablet:px-6 desktop:px-8"
       >
-        <div className="mx-auto flex min-h-full max-w-log flex-col justify-end">
+        <div
+          ref={content}
+          className="mx-auto flex min-h-full max-w-log flex-col justify-end"
+        >
           {!messages || !history ? (
             <p className="py-6 text-center text-sm text-ink-3">
               Loading messages…
@@ -247,6 +286,11 @@ export function MessageList({
                     previous={messages[index - 1]}
                     firstNew={message.id === firstNew}
                     tabStop={message.clientId === tabStop}
+                    canReact={Boolean(canReact)}
+                    acting={acting?.clientId === message.clientId}
+                    onAct={(view) =>
+                      setActing({ clientId: message.clientId, view })
+                    }
                   />
                 ))}
               </ol>
@@ -254,6 +298,19 @@ export function MessageList({
           )}
         </div>
       </div>
+      <MessageSheet
+        message={
+          (acting &&
+            messages?.find(
+              (m) => m.clientId === acting.clientId && !m.status,
+            )) ||
+          null
+        }
+        view={acting?.view ?? "actions"}
+        canReact={Boolean(canReact)}
+        onView={(view) => setActing((now) => now && { ...now, view })}
+        onClose={() => setActing(null)}
+      />
       {ready && !reading && (
         <button
           type="button"
@@ -277,6 +334,9 @@ function MessageRow({
   previous,
   firstNew,
   tabStop,
+  canReact,
+  acting,
+  onAct,
 }: {
   message: Message;
   previous?: Message;
@@ -285,7 +345,13 @@ function MessageRow({
   // Whether this is the message Tab lands on. Only its own buttons and
   // links can be tabbed to; the rest wait for the arrow keys to reach them.
   tabStop: boolean;
+  canReact: boolean;
+  // Whether this message's actions or picker are open.
+  acting: boolean;
+  // Opens this message's actions, or the emoji picker for it.
+  onAct(view: Acting["view"]): void;
 }) {
+  const hold = useHold(() => onAct("actions"));
   const author = useChat((state) => state.profiles[message.authorId]);
   const retryMessage = useChat((state) => state.retryMessage);
   const deleteFailedMessage = useChat((state) => state.deleteFailedMessage);
@@ -310,6 +376,8 @@ function MessageRow({
     </time>
   );
   const failed = message.status === "failed";
+  // Only a message that's been sent can be reacted to or acted on.
+  const confirmed = !message.status;
 
   return (
     <>
@@ -324,8 +392,10 @@ function MessageRow({
       )}
       <li
         data-message={message.clientId}
+        data-sent={confirmed ? "" : undefined}
         tabIndex={tabStop ? 0 : -1}
-        className={`group -mx-3 flex gap-3 rounded-md px-3 py-1.5 -outline-offset-2 outline-club-ink transition-colors duration-(--motion) ease-out focus-visible:outline-2 ${
+        {...(confirmed ? hold : null)}
+        className={`group relative -mx-3 flex gap-3 rounded-md px-3 py-1.5 -outline-offset-2 [-webkit-touch-callout:none] pointer-coarse:select-none outline-club-ink transition-colors duration-(--motion) ease-out focus-visible:outline-2 ${
           failed ? "bg-danger-tint" : "hover:bg-card"
         } ${grouped ? "" : "mt-2"}`}
       >
@@ -364,6 +434,14 @@ function MessageRow({
               <span className="text-xs"> Sending…</span>
             )}
           </p>
+          {confirmed && (
+            <Reactions
+              message={message}
+              canReact={canReact}
+              tabbable={tabStop}
+              onPicker={() => onAct("picker")}
+            />
+          )}
           {failed && (
             // An alert, so a screen reader hears that it didn't go.
             <p
@@ -400,9 +478,63 @@ function MessageRow({
             </p>
           )}
         </div>
+        {confirmed && (
+          <ActionBar
+            message={message}
+            canReact={canReact}
+            tabbable={tabStop}
+            held={acting}
+            onPicker={() => onAct("picker")}
+          />
+        )}
       </li>
     </>
   );
+}
+
+// Press and hold, for touch screens, which have no hover. Scrolling,
+// drifting or lifting early cancels it, and so does starting on a link or
+// a button, which have their own job.
+function useHold(onHold: () => void) {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const start = useRef({ x: 0, y: 0 });
+  const held = useRef(false);
+  const cancel = () => clearTimeout(timer.current);
+
+  useEffect(() => cancel, []);
+
+  return {
+    onPointerDown(event: PointerEvent<HTMLElement>) {
+      held.current = false;
+      if (
+        event.pointerType === "mouse" ||
+        (event.target as HTMLElement).closest("a, button")
+      )
+        return;
+      start.current = { x: event.clientX, y: event.clientY };
+      cancel();
+      timer.current = setTimeout(() => {
+        held.current = true;
+        onHold();
+      }, HOLD);
+    },
+    onPointerMove(event: PointerEvent<HTMLElement>) {
+      if (
+        Math.hypot(
+          event.clientX - start.current.x,
+          event.clientY - start.current.y,
+        ) > HOLD_DRIFT
+      )
+        cancel();
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+    onPointerLeave: cancel,
+    // The browser's own long-press menu would open over the sheet.
+    onContextMenu(event: { preventDefault(): void }) {
+      if (held.current) event.preventDefault();
+    },
+  };
 }
 
 function DaySeparator({ date }: { date: Date }) {

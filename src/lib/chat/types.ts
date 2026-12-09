@@ -84,8 +84,16 @@ export type Message = {
   clientId: string;
   createdAt: string;
   editedAt: string | null;
+  // Grouped by emoji, in the order each was first used.
+  reactions: Reaction[];
   // Only on the sender's screen, and never stored.
   status?: "sending" | "failed";
+};
+
+export type Reaction = {
+  emoji: string;
+  // Who reacted with it, first to last.
+  profileIds: string[];
 };
 
 // How many messages load at a time.
@@ -132,6 +140,15 @@ export type NewMessage = {
 export type ChatEvent =
   | { type: "message"; message: Message }
   | { type: "presence"; profileId: string; presence: Presence }
+  // Someone added a reaction to a message, or took theirs back.
+  | {
+      type: "reaction";
+      channelId: string;
+      messageId: string;
+      emoji: string;
+      profileId: string;
+      on: boolean;
+    }
   // A club or a channel, or who's in it, changed: load everything again.
   | { type: "changed" }
   // This person read a channel up to here, on this device or another.
@@ -166,6 +183,24 @@ export type DataSource = {
     since: string,
   ): Promise<Message[] | null>;
   sendMessage(message: NewMessage, authorId: string): Promise<Message>;
+  // The reactions on a channel's messages from a moment on, by message id,
+  // for catching up after a dropped connection. A message that's missing
+  // has none.
+  loadReactions(
+    channelId: string,
+    since: string,
+  ): Promise<Record<string, Reaction[]>>;
+  // Adds this person's reaction to a message, or takes it back. Doing
+  // either twice changes nothing.
+  setReaction(
+    reaction: {
+      channelId: string;
+      messageId: string;
+      emoji: string;
+      on: boolean;
+    },
+    profileId: string,
+  ): Promise<void>;
   // The unread counts again, after a reconnect or a read somewhere else.
   loadUnread(): Promise<Record<string, Unread>>;
   // Records that this person has read a channel up to a moment.

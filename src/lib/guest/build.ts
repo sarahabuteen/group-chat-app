@@ -7,9 +7,10 @@ import type { GuestData, ScriptEvent } from "./types";
 // sample files hold things a guest must never receive, so they're never
 // imported by anything that reaches the browser.
 
-// Stage 1 plays the start of the script: someone comes online, types, and
-// a message lands (spec/milestones.md). Raise this as features arrive.
-const SCRIPT_EVENTS = 3;
+// How much of the script plays so far: up to the reactions to Nell's
+// message, half a minute in (spec/milestones.md). Raise this as features
+// arrive.
+const SCRIPT_EVENTS = 11;
 
 type RawMessage = {
   id: string;
@@ -21,12 +22,15 @@ type RawMessage = {
   body: string;
   createdAt: string;
   editedAt?: string | null;
+  reactions?: { emoji: string; userIds: string[] }[];
 };
 
 type RawEvent = {
   at: number;
   type: string;
   userId?: string;
+  messageId?: string;
+  emoji?: string;
   presence?: string;
   channelId?: string;
   parentId?: string;
@@ -79,7 +83,19 @@ export function buildGuestData(): GuestData {
       clientId: m.id,
       createdAt: iso(m.createdAt),
       editedAt: m.editedAt ? iso(m.editedAt) : null,
+      // People's only: an agent's reaction waits for the agent.
+      reactions: (m.reactions ?? [])
+        .map((r) => ({
+          emoji: r.emoji,
+          profileIds: r.userIds.filter((id) => !agents.has(id)),
+        }))
+        .filter((r) => r.profileIds.length > 0),
     }));
+  // Where each message is, to place a scripted reaction.
+  const channelOf = new Map(messages.map((m) => [m.id, m.channelId]));
+  for (const e of script.events as RawEvent[])
+    if (e.message?.channelId && visibleIds.has(e.message.channelId))
+      channelOf.set(e.message.id, e.message.channelId);
 
   return {
     now: iso(sample.now),
@@ -169,13 +185,17 @@ export function buildGuestData(): GuestData {
           !mentionsAgent(e.message?.body ?? ""),
       )
       .slice(0, SCRIPT_EVENTS)
-      .flatMap((e) => toScriptEvent(e, visibleIds)),
+      .flatMap((e) => toScriptEvent(e, visibleIds, channelOf)),
   };
 }
 
 // The script's event types the app can show so far. The rest are skipped,
 // as is anything in a channel the guest isn't in.
-function toScriptEvent(e: RawEvent, visibleIds: Set<string>): ScriptEvent[] {
+function toScriptEvent(
+  e: RawEvent,
+  visibleIds: Set<string>,
+  channelOf: Map<string, string>,
+): ScriptEvent[] {
   if (e.type === "presence" && e.userId && e.presence)
     return [
       {
@@ -226,7 +246,25 @@ function toScriptEvent(e: RawEvent, visibleIds: Set<string>): ScriptEvent[] {
             body: e.message.body,
             clientId: e.message.id,
             editedAt: null,
+            reactions: [],
           },
+        },
+      },
+    ];
+
+  // Only on a message the guest has been sent.
+  const channelId = channelOf.get(e.messageId ?? "");
+  if (e.type === "reaction" && e.userId && e.emoji && e.messageId && channelId)
+    return [
+      {
+        at: e.at,
+        event: {
+          type: "reaction",
+          channelId,
+          messageId: e.messageId,
+          emoji: e.emoji,
+          profileId: e.userId,
+          on: true,
         },
       },
     ];

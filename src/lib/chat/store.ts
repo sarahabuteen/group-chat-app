@@ -1,4 +1,5 @@
 import { createStore } from "zustand/vanilla";
+import { withReaction } from "./reactions";
 import type {
   Channel,
   ChatEvent,
@@ -92,6 +93,13 @@ export type ChatState = {
   // keeps the message's client id, so it can only ever arrive once.
   retryMessage(channelId: string, clientId: string): Promise<void>;
   deleteFailedMessage(channelId: string, clientId: string): void;
+  // Adds your reaction to a message, or takes it back if it's there. Shows
+  // at once, and is undone if the source refuses it.
+  toggleReaction(
+    channelId: string,
+    messageId: string,
+    emoji: string,
+  ): Promise<void>;
   // Call as the person types; pass false when they stop or clear the field.
   setTyping(channelId: string, typing: boolean): void;
   // The one way in for anything live: a real-time event, the guest script,
@@ -219,6 +227,26 @@ export function createChatStore(source: DataSource) {
           messages: {
             ...state.messages,
             [channelId]: fresh.reduce(upsert, state.messages[channelId] ?? []),
+          },
+        }));
+        // Reactions can land on any message, however old: take the source's
+        // word for everything loaded here.
+        const oldest = get().messages[channelId]?.find((m) => !m.status);
+        if (!oldest) return;
+        const reactions = await source.loadReactions(
+          channelId,
+          oldest.createdAt,
+        );
+        set((state) => ({
+          messages: {
+            ...state.messages,
+            [channelId]: (state.messages[channelId] ?? []).map((m) => {
+              const now = reactions[m.id] ?? [];
+              return m.status ||
+                JSON.stringify(now) === JSON.stringify(m.reactions)
+                ? m
+                : { ...m, reactions: now };
+            }),
           },
         }));
         return;
@@ -468,10 +496,30 @@ export function createChatStore(source: DataSource) {
           clientId,
           createdAt: new Date().toISOString(),
           editedAt: null,
+          reactions: [],
           status: "sending",
         };
         lastTypingSent = 0;
         await deliver(optimistic);
+      },
+
+      async toggleReaction(channelId, messageId, emoji) {
+        const me = get().me;
+        const message = get().messages[channelId]?.find(
+          (m) => m.id === messageId && !m.status,
+        );
+        if (!me || !message) return;
+        const on = !message.reactions.some(
+          (r) => r.emoji === emoji && r.profileIds.includes(me.id),
+        );
+        const reaction = { channelId, messageId, emoji, profileId: me.id };
+        get().applyEvent({ type: "reaction", ...reaction, on });
+        try {
+          await source.setReaction({ channelId, messageId, emoji, on }, me.id);
+        } catch (error) {
+          get().applyEvent({ type: "reaction", ...reaction, on: !on });
+          throw error;
+        }
       },
 
       async retryMessage(channelId, clientId) {
@@ -564,7 +612,14 @@ export function createChatStore(source: DataSource) {
                   : state.markers,
               messages: {
                 ...state.messages,
-                [message.channelId]: upsert(list, message),
+                // News of a message never carries its reactions: keep any
+                // that got here first.
+                [message.channelId]: upsert(list, {
+                  ...message,
+                  reactions:
+                    list.find((m) => m.id === message.id)?.reactions ??
+                    message.reactions,
+                }),
               },
               // Their message landing is the end of their typing.
               typing: withoutTyping(
@@ -575,6 +630,32 @@ export function createChatStore(source: DataSource) {
             };
           });
           if (get().reading === message.channelId) markRead(message.channelId);
+          return;
+        }
+
+        if (event.type === "reaction") {
+          const { channelId, messageId, emoji, profileId, on } = event;
+          set((state) => {
+            const list = state.messages[channelId];
+            const message = list?.find((m) => m.id === messageId);
+            if (!list || !message) return state;
+            const reactions = withReaction(
+              message.reactions,
+              emoji,
+              profileId,
+              on,
+            );
+            // An echo of what's already here.
+            if (reactions === message.reactions) return state;
+            return {
+              messages: {
+                ...state.messages,
+                [channelId]: list.map((m) =>
+                  m === message ? { ...m, reactions } : m,
+                ),
+              },
+            };
+          });
           return;
         }
 

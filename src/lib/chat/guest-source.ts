@@ -1,4 +1,5 @@
 import type { GuestData } from "@/lib/guest/types";
+import { withReaction } from "./reactions";
 import { PAGE_SIZE } from "./types";
 import type {
   Channel,
@@ -67,6 +68,25 @@ export function createGuestSource(): DataSource {
         ];
       }),
     );
+  }
+
+  function react(
+    messageId: string,
+    emoji: string,
+    profileId: string,
+    on: boolean,
+  ) {
+    const index = messages.findIndex((m) => m.id === messageId);
+    if (index >= 0)
+      messages[index] = {
+        ...messages[index],
+        reactions: withReaction(
+          messages[index].reactions,
+          emoji,
+          profileId,
+          on,
+        ),
+      };
   }
 
   return {
@@ -182,9 +202,21 @@ export function createGuestSource(): DataSource {
         clientId,
         createdAt: new Date().toISOString(),
         editedAt: null,
+        reactions: [],
       };
       messages.push(message);
       return message;
+    },
+
+    async loadReactions() {
+      // Nothing is ever missed: the script plays in this tab.
+      return Object.fromEntries(messages.map((m) => [m.id, m.reactions]));
+    },
+
+    // Kept here like a guest's messages, so it survives a reload of the
+    // lists (though not of the page).
+    async setReaction({ messageId, emoji, on }, profileId) {
+      react(messageId, emoji, profileId, on);
     },
 
     // Who's around, then the script: each event enters the store the way a
@@ -201,6 +233,8 @@ export function createGuestSource(): DataSource {
 
       const timers = data.script.map(({ at, event }) =>
         setTimeout(() => {
+          if (event.type === "reaction")
+            react(event.messageId, event.emoji, event.profileId, event.on);
           if (event.type !== "message") return live?.onEvent(event);
           const message = {
             ...event.message,

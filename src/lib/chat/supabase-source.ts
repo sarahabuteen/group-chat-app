@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/client";
 import type { Tables } from "@/lib/supabase/database.types";
+import { groupReactions } from "./reactions";
 import { TYPING_SECONDS } from "./store";
 import { PAGE_SIZE } from "./types";
 import type {
@@ -25,7 +26,17 @@ const iso = (value: string) => new Date(value).toISOString();
 
 const AVATARS = "avatars";
 
-const toMessage = (row: Tables<"messages">): Message => ({
+// A message with its reactions, in one query.
+const WITH_REACTIONS = "*, reactions(profile_id, emoji, created_at)";
+type ReactionRow = Pick<
+  Tables<"reactions">,
+  "profile_id" | "emoji" | "created_at"
+>;
+
+// A message new enough to arrive live has no reactions yet.
+const toMessage = (
+  row: Tables<"messages"> & { reactions?: ReactionRow[] },
+): Message => ({
   id: row.id,
   channelId: row.channel_id,
   authorId: row.author_id,
@@ -34,6 +45,7 @@ const toMessage = (row: Tables<"messages">): Message => ({
   clientId: row.client_id,
   createdAt: iso(row.created_at),
   editedAt: row.edited_at ? iso(row.edited_at) : null,
+  reactions: groupReactions(row.reactions ?? []),
 });
 
 function unwrap<T>(result: { data: T | null; error: unknown }): T {
@@ -182,7 +194,7 @@ export function createSupabaseSource(): DataSource {
     async loadMessages(channelId, before) {
       let query = supabase
         .from("messages")
-        .select("*")
+        .select(WITH_REACTIONS)
         .eq("channel_id", channelId);
       // Strictly older than the cursor: an earlier time, or the same time
       // and a smaller id.
@@ -207,7 +219,7 @@ export function createSupabaseSource(): DataSource {
       const rows = unwrap(
         await supabase
           .from("messages")
-          .select("*")
+          .select(WITH_REACTIONS)
           .eq("channel_id", channelId)
           .gte("created_at", since)
           .order("created_at")
@@ -380,6 +392,40 @@ export function createSupabaseSource(): DataSource {
       );
     },
 
+    async loadReactions(channelId, since) {
+      // Only the messages that have any.
+      const rows = unwrap(
+        await supabase
+          .from("messages")
+          .select("id, reactions!inner(profile_id, emoji, created_at)")
+          .eq("channel_id", channelId)
+          .gte("created_at", since),
+      );
+      return Object.fromEntries(
+        rows.map((row) => [row.id, groupReactions(row.reactions)]),
+      );
+    },
+
+    async setReaction({ channelId, messageId, emoji, on }, profileId) {
+      const reactions = supabase.from("reactions");
+      const { error } = on
+        ? await reactions.upsert(
+            {
+              channel_id: channelId,
+              message_id: messageId,
+              profile_id: profileId,
+              emoji,
+            },
+            { ignoreDuplicates: true },
+          )
+        : await reactions
+            .delete()
+            .eq("message_id", messageId)
+            .eq("profile_id", profileId)
+            .eq("emoji", emoji);
+      if (error) throw error;
+    },
+
     async sendMessage({ channelId, body, clientId, parentId }, authorId) {
       const { data, error } = await supabase
         .from("messages")
@@ -400,7 +446,7 @@ export function createSupabaseSource(): DataSource {
           unwrap(
             await supabase
               .from("messages")
-              .select("*")
+              .select(WITH_REACTIONS)
               .eq("author_id", authorId)
               .eq("client_id", clientId)
               .single(),
@@ -476,6 +522,18 @@ export function createSupabaseSource(): DataSource {
                   live?.onEvent({
                     type: "message",
                     message: toMessage(payload.record),
+                  });
+              })
+              // Sent by the database, so it can be believed.
+              .on("broadcast", { event: "reaction" }, ({ payload }) => {
+                if (typeof payload?.message_id === "string")
+                  live?.onEvent({
+                    type: "reaction",
+                    channelId: channel.id,
+                    messageId: payload.message_id,
+                    emoji: payload.emoji,
+                    profileId: payload.profile_id,
+                    on: payload.on === true,
                   });
               })
               // The sender names themself here, so treat it as a hint,
