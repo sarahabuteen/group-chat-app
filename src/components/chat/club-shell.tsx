@@ -170,7 +170,10 @@ function ChannelList({
   const guest = useIsGuest();
   const allChannels = useChat((state) => state.channels);
   const unread = useChat((state) => state.unread);
-  const channels = allChannels.filter((c) => c.clubId === club.id);
+  // The channels this person is in. The rest are in All channels.
+  const channels = allChannels.filter(
+    (c) => c.clubId === club.id && c.isMember,
+  );
   const members = club.memberIds.length;
 
   return (
@@ -206,6 +209,11 @@ function ChannelList({
         <h2 className="px-2 pt-3 pb-2 font-display text-display-2xs uppercase">
           Channels
         </h2>
+        {channels.length === 0 && (
+          <p className="px-2 py-2 text-sm">
+            You&apos;re not in any channels here yet.
+          </p>
+        )}
         <ul className="flex flex-col gap-0.5">
           {channels.map((channel) => {
             const current = channel.id === currentChannelId;
@@ -261,6 +269,16 @@ function ChannelList({
             );
           })}
         </ul>
+        {/* Every other channel in the club, and the way to start one. */}
+        {!guest && (
+          <Link
+            href={`${basePath}/${club.id}/channels`}
+            className="mt-0.5 flex h-11 items-center gap-2 rounded-sm px-2 text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep hover:text-on-club focus-visible:outline-2 tablet:h-8"
+          >
+            <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+            Browse channels
+          </Link>
+        )}
 
         <MemberList club={club} />
       </nav>

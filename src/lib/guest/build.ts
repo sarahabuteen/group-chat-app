@@ -108,6 +108,11 @@ export function buildGuestData(): GuestData {
       topic: channel.topic,
       isPrivate: channel.isPrivate,
       isMember: true,
+      // People only, as for the club.
+      memberIds: channel.memberIds.filter(
+        (id) => id !== guestId && !agents.has(id),
+      ),
+      creatorId: channel.creatorId,
     })),
     hiddenChannelIds: allChannels
       .filter((c) => !visibleIds.has(c.id))

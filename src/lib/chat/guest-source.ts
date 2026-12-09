@@ -106,7 +106,14 @@ export function createGuestSource(): DataSource {
       if (at > lastReadAt[channelId]) lastReadAt[channelId] = at;
     },
 
-    // Clubs are real things in the database, which guests never touch.
+    // Clubs and channels are real things in the database, which guests
+    // never touch.
+    createChannel: membersOnly,
+    joinChannel: membersOnly,
+    leaveChannel: membersOnly,
+    updateChannel: membersOnly,
+    addChannelMember: membersOnly,
+    deleteChannel: membersOnly,
     createClub: membersOnly,
     loadInvite: membersOnly,
     joinClub: membersOnly,

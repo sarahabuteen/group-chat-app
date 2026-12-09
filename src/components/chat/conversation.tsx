@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronLeft, Hash, Lock } from "lucide-react";
+import { ChevronLeft, Hash, Lock, Users } from "lucide-react";
 import Link from "next/link";
-import { use, useEffect } from "react";
+import { use, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Announcer } from "./announcer";
-import { useBasePath, useChat } from "./chat-provider";
+import { useBasePath, useChat, useIsGuest } from "./chat-provider";
 import { Composer } from "./composer";
 import { ConnectionBar } from "./connection-bar";
 import { MessageList } from "./message-list";
@@ -20,6 +21,7 @@ export function Conversation({
 }) {
   const { clubId, channelId } = use(params);
   const basePath = useBasePath();
+  const guest = useIsGuest();
   const channel = useChat((state) =>
     state.channels.find((c) => c.id === channelId && c.clubId === clubId),
   );
@@ -56,6 +58,7 @@ export function Conversation({
   }
 
   const Icon = channel.isPrivate ? Lock : Hash;
+  const members = channel.memberIds.length;
 
   return (
     <main className="flex min-h-0 flex-1 flex-col">
@@ -94,6 +97,18 @@ export function Conversation({
             {channel.topic}
           </p>
         )}
+        {/* Guests can't change anything a channel's own page offers. */}
+        {!guest && (
+          <Link
+            href={`${basePath}/${clubId}/${channelId}/details`}
+            aria-label={`About this channel, ${members} ${members === 1 ? "member" : "members"}`}
+            title="About this channel"
+            className="ml-auto flex h-11 shrink-0 items-center gap-1.5 self-center rounded-sm px-2 text-sm-strong outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep focus-visible:outline-2 tablet:h-9 tablet:text-ink-2 tablet:outline-club-ink tablet:hover:bg-card tablet:hover:text-ink"
+          >
+            <Users size={20} strokeWidth={1.75} aria-hidden="true" />
+            <span aria-hidden="true">{members}</span>
+          </Link>
+        )}
       </header>
 
       {/* The bar lies over the top of the list, so it never moves it. */}
@@ -102,8 +117,54 @@ export function Conversation({
         <MessageList channelId={channel.id} channelName={channel.name} />
       </div>
       <Announcer channelId={channel.id} />
-      <TypingLine channelId={channel.id} />
-      <Composer channelId={channel.id} channelName={channel.name} />
+      {channel.isMember ? (
+        <>
+          <TypingLine channelId={channel.id} />
+          <Composer channelId={channel.id} channelName={channel.name} />
+        </>
+      ) : (
+        <JoinBar channelId={channel.id} channelName={channel.name} />
+      )}
     </main>
+  );
+}
+
+// A public channel you haven't joined: you can read it, and join to talk.
+function JoinBar({
+  channelId,
+  channelName,
+}: {
+  channelId: string;
+  channelName: string;
+}) {
+  const joinChannel = useChat((state) => state.joinChannel);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-rule bg-card px-4 py-3 tablet:px-6 desktop:px-8">
+      <p className="text-sm text-ink" role={failed ? "alert" : undefined}>
+        {failed
+          ? "Couldn't join. Check your connection and try again."
+          : `You're reading #${channelName}. Join it to post, and to see it in your list.`}
+      </p>
+      <Button
+        type="button"
+        disabled={pending}
+        onClick={async () => {
+          setPending(true);
+          setFailed(false);
+          try {
+            await joinChannel(channelId);
+          } catch {
+            setFailed(true);
+          } finally {
+            setPending(false);
+          }
+        }}
+      >
+        {pending ? "Joining…" : "Join channel"}
+      </Button>
+    </div>
   );
 }

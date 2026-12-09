@@ -3,6 +3,7 @@ import type {
   Channel,
   ChatEvent,
   Club,
+  ChannelDraft,
   ClubDraft,
   Connection,
   DataSource,
@@ -66,6 +67,16 @@ export type ChatState = {
   leaveClub(clubId: string): Promise<void>;
   updateClub(clubId: string, draft: ClubDraft): Promise<void>;
   deleteClub(clubId: string): Promise<void>;
+  // Channels: each resolves once the change shows in the lists here.
+  createChannel(clubId: string, draft: ChannelDraft): Promise<string>;
+  joinChannel(channelId: string): Promise<void>;
+  leaveChannel(channelId: string): Promise<void>;
+  updateChannel(
+    channelId: string,
+    draft: Pick<ChannelDraft, "name" | "topic">,
+  ): Promise<void>;
+  addChannelMember(channelId: string, profileId: string): Promise<void>;
+  deleteChannel(channelId: string): Promise<void>;
   // Call when a channel comes on screen: decides where its "new" line goes.
   enterChannel(channelId: string): void;
   // Call as the newest message comes into view or leaves it.
@@ -230,8 +241,8 @@ export function createChatStore(source: DataSource) {
     let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 
     // Loads everything this person can see, and listens to it. Called at
-    // the start, and again whenever a club or its people change: the live
-    // topics are joined afresh, so a club you've left goes quiet at once.
+    // the start, and again whenever a club, a channel or its people
+    // change: a club or channel you've left goes quiet at once.
     async function loadAndConnect() {
       const snapshot = await source.load();
       if (stopped) return;
@@ -243,7 +254,8 @@ export function createChatStore(source: DataSource) {
         channels: snapshot.channels,
         unread: snapshot.unread,
       });
-      disconnect();
+      // No disconnect first: the source moves to the new snapshot itself,
+      // keeping the live topics that are still wanted.
       disconnect = source.connect(snapshot, {
         onEvent: (event) => get().applyEvent(event),
         onConnection: (connection) => {
@@ -359,6 +371,16 @@ export function createChatStore(source: DataSource) {
       leaveClub: (clubId) => changed(source.leaveClub(clubId)),
       updateClub: (clubId, draft) => changed(source.updateClub(clubId, draft)),
       deleteClub: (clubId) => changed(source.deleteClub(clubId)),
+
+      createChannel: (clubId, draft) =>
+        changed(source.createChannel(clubId, draft)),
+      joinChannel: (channelId) => changed(source.joinChannel(channelId)),
+      leaveChannel: (channelId) => changed(source.leaveChannel(channelId)),
+      updateChannel: (channelId, draft) =>
+        changed(source.updateChannel(channelId, draft)),
+      addChannelMember: (channelId, profileId) =>
+        changed(source.addChannelMember(channelId, profileId)),
+      deleteChannel: (channelId) => changed(source.deleteChannel(channelId)),
 
       enterChannel(channelId) {
         set((state) => {

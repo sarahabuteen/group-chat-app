@@ -274,6 +274,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      add_channel_member: {
+        Args: { channel: string; profile: string }
+        Returns: undefined
+      }
       club_invite: {
         Args: { code: string }
         Returns: {
@@ -288,6 +292,10 @@ export type Database = {
           name: string
         }[]
       }
+      create_channel: {
+        Args: { club: string; is_private: boolean; name: string; topic: string }
+        Returns: string
+      }
       create_club: {
         Args: {
           color_pair: string
@@ -297,8 +305,11 @@ export type Database = {
         }
         Returns: string
       }
+      delete_channel: { Args: { channel: string }; Returns: undefined }
       delete_club: { Args: { club: string }; Returns: undefined }
+      join_channel: { Args: { channel: string }; Returns: undefined }
       join_club: { Args: { code: string }; Returns: string }
+      leave_channel: { Args: { channel: string }; Returns: undefined }
       leave_club: { Args: { club: string }; Returns: undefined }
       mark_read: { Args: { channel: string; read_at: string }; Returns: string }
       unread_counts: {
@@ -309,6 +320,10 @@ export type Database = {
           mentions: number
           unread: number
         }[]
+      }
+      update_channel: {
+        Args: { channel: string; name: string; topic: string }
+        Returns: undefined
       }
       update_club: {
         Args: {

@@ -43,6 +43,17 @@ export type Channel = {
   isPrivate: boolean;
   // Whether the person browsing has joined it.
   isMember: boolean;
+  memberIds: string[];
+  // Null once the person who made it has gone.
+  creatorId: string | null;
+};
+
+// What someone fills in to create a channel. Its name is already in the
+// stored form: lowercase letters, digits and hyphens.
+export type ChannelDraft = {
+  name: string;
+  topic: string;
+  isPrivate: boolean;
 };
 
 export type Message = {
@@ -104,7 +115,7 @@ export type NewMessage = {
 export type ChatEvent =
   | { type: "message"; message: Message }
   | { type: "presence"; profileId: string; presence: Presence }
-  // A club, or who's in it, changed: load everything again.
+  // A club or a channel, or who's in it, changed: load everything again.
   | { type: "changed" }
   // This person read a channel up to here, on this device or another.
   | { type: "read"; channelId: string; lastReadAt: string }
@@ -151,8 +162,20 @@ export type DataSource = {
   leaveClub(clubId: string): Promise<void>;
   updateClub(clubId: string, draft: ClubDraft): Promise<void>;
   deleteClub(clubId: string): Promise<void>;
+  // Channels, the same way. Each rejects with `code: "23505"` when the
+  // club already has a channel of that name.
+  createChannel(clubId: string, draft: ChannelDraft): Promise<string>;
+  joinChannel(channelId: string): Promise<void>;
+  leaveChannel(channelId: string): Promise<void>;
+  updateChannel(
+    channelId: string,
+    draft: Pick<ChannelDraft, "name" | "topic">,
+  ): Promise<void>;
+  addChannelMember(channelId: string, profileId: string): Promise<void>;
+  deleteChannel(channelId: string): Promise<void>;
   // Starts the live events for everything in the snapshot. Returns how to
-  // stop them.
+  // stop them. Called again with a newer snapshot, it moves to that one,
+  // keeping what's still wanted.
   connect(snapshot: Snapshot, handlers: LiveHandlers): () => void;
   // Tells the others in a channel that this person is typing, or stopped.
   sendTyping(channelId: string, profileId: string, typing: boolean): void;

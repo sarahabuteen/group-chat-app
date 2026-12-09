@@ -1,6 +1,6 @@
 "use client";
 
-import { Hash, SendHorizontal } from "lucide-react";
+import { Hash, Lock, SendHorizontal } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Avatar } from "./avatar";
 import { useChat } from "./chat-provider";
@@ -19,6 +19,7 @@ type Suggestion = {
   label: string;
   token: string;
   avatarSeed?: string;
+  isPrivate?: boolean;
 };
 
 // An @ or # at the start of a word, and what follows it up to the caret. A
@@ -70,16 +71,21 @@ export function Composer({
   const listId = useId();
   const empty = text.trim().length === 0;
 
-  const clubId = channels.find((c) => c.id === channelId)?.clubId;
-  // Public channels only: mentioning private ones comes with stage 3.
-  const clubChannels = channels.filter(
-    (c) => c.clubId === clubId && !c.isPrivate,
-  );
+  const channel = channels.find((c) => c.id === channelId);
+  const clubId = channel?.clubId;
+  // Every channel here that this person can see, private ones included:
+  // anyone who can't see one gets a locked "private channel" in its place.
+  const clubChannels = channels.filter((c) => c.clubId === clubId);
+  // In a private channel only its own members are offered, so a mention
+  // can't reach someone who isn't allowed to read it.
+  const mentionable = channel?.isPrivate
+    ? channel.memberIds
+    : (clubs.find((c) => c.id === clubId)?.memberIds ?? []);
 
   const suggestions: Suggestion[] = !trigger
     ? []
     : trigger.kind === "@"
-      ? (clubs.find((c) => c.id === clubId)?.memberIds ?? [])
+      ? mentionable
           .map((id) => profiles[id])
           .filter(
             (p) =>
@@ -98,7 +104,12 @@ export function Composer({
       : clubChannels
           .filter((c) => matches(c.name, trigger.query))
           .slice(0, MAX_SUGGESTIONS)
-          .map((c) => ({ id: c.id, label: `#${c.name}`, token: `<#${c.id}>` }));
+          .map((c) => ({
+            id: c.id,
+            label: `#${c.name}`,
+            token: `<#${c.id}>`,
+            isPrivate: c.isPrivate,
+          }));
 
   const open = suggestions.length > 0 && trigger?.start !== dismissed;
   const current = Math.min(active, suggestions.length - 1);
@@ -188,6 +199,16 @@ export function Composer({
                   seed={suggestion.avatarSeed}
                   className="h-5 w-5 shrink-0 rounded-xs"
                 />
+              ) : suggestion.isPrivate ? (
+                <>
+                  <Lock
+                    size={16}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                    className="shrink-0 text-ink-2"
+                  />
+                  <span className="sr-only">private</span>
+                </>
               ) : (
                 <Hash
                   size={16}
