@@ -1,6 +1,6 @@
 "use client";
 
-import { Hash, SendHorizontal } from "lucide-react";
+import { Hash, Lock, SendHorizontal } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Avatar } from "./avatar";
 import { useChat } from "./chat-provider";
@@ -19,6 +19,8 @@ type Suggestion = {
   label: string;
   token: string;
   avatarSeed?: string;
+  avatarUrl?: string | null;
+  isPrivate?: boolean;
 };
 
 // An @ or # at the start of a word, and what follows it up to the caret. A
@@ -48,10 +50,11 @@ const matches = (name: string, query: string) => {
 
 export function Composer({
   channelId,
-  channelName,
+  to,
 }: {
   channelId: string;
-  channelName: string;
+  // Who the message goes to: "#routes", or a person's name.
+  to: string;
 }) {
   const sendMessage = useChat((state) => state.sendMessage);
   const setTyping = useChat((state) => state.setTyping);
@@ -70,16 +73,21 @@ export function Composer({
   const listId = useId();
   const empty = text.trim().length === 0;
 
-  const clubId = channels.find((c) => c.id === channelId)?.clubId;
-  // Public channels only: mentioning private ones comes with stage 3.
-  const clubChannels = channels.filter(
-    (c) => c.clubId === clubId && !c.isPrivate,
-  );
+  const channel = channels.find((c) => c.id === channelId);
+  const clubId = channel?.clubId;
+  // Every channel here that this person can see, private ones included:
+  // anyone who can't see one gets a locked "private channel" in its place.
+  const clubChannels = channels.filter((c) => c.clubId === clubId && !c.isDm);
+  // In a private channel only its own members are offered, so a mention
+  // can't reach someone who isn't allowed to read it.
+  const mentionable = channel?.isPrivate
+    ? channel.memberIds
+    : (clubs.find((c) => c.id === clubId)?.memberIds ?? []);
 
   const suggestions: Suggestion[] = !trigger
     ? []
     : trigger.kind === "@"
-      ? (clubs.find((c) => c.id === clubId)?.memberIds ?? [])
+      ? mentionable
           .map((id) => profiles[id])
           .filter(
             (p) =>
@@ -94,11 +102,17 @@ export function Composer({
             label: `@${p.displayName}`,
             token: `<@${p.id}>`,
             avatarSeed: p.avatarSeed,
+            avatarUrl: p.avatarUrl,
           }))
       : clubChannels
           .filter((c) => matches(c.name, trigger.query))
           .slice(0, MAX_SUGGESTIONS)
-          .map((c) => ({ id: c.id, label: `#${c.name}`, token: `<#${c.id}>` }));
+          .map((c) => ({
+            id: c.id,
+            label: `#${c.name}`,
+            token: `<#${c.id}>`,
+            isPrivate: c.isPrivate,
+          }));
 
   const open = suggestions.length > 0 && trigger?.start !== dismissed;
   const current = Math.min(active, suggestions.length - 1);
@@ -186,8 +200,19 @@ export function Composer({
               {suggestion.avatarSeed ? (
                 <Avatar
                   seed={suggestion.avatarSeed}
+                  url={suggestion.avatarUrl}
                   className="h-5 w-5 shrink-0 rounded-xs"
                 />
+              ) : suggestion.isPrivate ? (
+                <>
+                  <Lock
+                    size={16}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                    className="shrink-0 text-ink-2"
+                  />
+                  <span className="sr-only">private</span>
+                </>
               ) : (
                 <Hash
                   size={16}
@@ -257,11 +282,11 @@ export function Composer({
           }}
           rows={1}
           maxLength={MAX_LENGTH}
-          aria-label={`Message #${channelName}`}
+          aria-label={`Message ${to}`}
           aria-autocomplete="list"
           aria-controls={open ? listId : undefined}
           aria-activedescendant={open ? `${listId}-${current}` : undefined}
-          placeholder={`Message #${channelName}`}
+          placeholder={`Message ${to}`}
           // Grows with its content up to a limit, then scrolls.
           className="field-sizing-content max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-3 tablet:min-h-9 tablet:py-1.5"
         />

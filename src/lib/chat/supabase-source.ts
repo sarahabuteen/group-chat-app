@@ -7,6 +7,7 @@ import type {
   Club,
   Connection,
   DataSource,
+  LiveHandlers,
   Message,
   Profile,
   Unread,
@@ -22,13 +23,7 @@ const SEND_TIMEOUT = 10_000;
 // One timestamp format everywhere, so messages sort as strings.
 const iso = (value: string) => new Date(value).toISOString();
 
-const toProfile = (
-  row: Pick<Tables<"profiles">, "id" | "display_name" | "avatar_seed">,
-): Profile => ({
-  id: row.id,
-  displayName: row.display_name,
-  avatarSeed: row.avatar_seed,
-});
+const AVATARS = "avatars";
 
 const toMessage = (row: Tables<"messages">): Message => ({
   id: row.id,
@@ -51,7 +46,22 @@ function unwrap<T>(result: { data: T | null; error: unknown }): T {
 // security, so it only ever returns what this person is allowed to see.
 export function createSupabaseSource(): DataSource {
   const supabase = createClient();
-  // The live topic of each channel this person is in, once connected.
+
+  const toProfile = (
+    row: Pick<
+      Tables<"profiles">,
+      "id" | "display_name" | "avatar_seed" | "avatar_path"
+    >,
+  ): Profile => ({
+    id: row.id,
+    displayName: row.display_name,
+    avatarSeed: row.avatar_seed,
+    // The bucket is public, so this is a plain address, with no request.
+    avatarUrl: row.avatar_path
+      ? supabase.storage.from(AVATARS).getPublicUrl(row.avatar_path).data
+          .publicUrl
+      : null,
+  });
   async function loadUnread() {
     const rows = unwrap(await supabase.rpc("unread_counts"));
     return Object.fromEntries(
@@ -66,7 +76,36 @@ export function createSupabaseSource(): DataSource {
     );
   }
 
-  const topics = new Map<string, ReturnType<typeof supabase.channel>>();
+  // The live topics in use, by channel id for a channel's and by name for
+  // the rest, and whether each is joined.
+  type Topic = ReturnType<typeof supabase.channel>;
+  const topics = new Map<string, Topic>();
+  const joined = new Map<string, boolean>();
+  // Who each club's topic last said was online.
+  const online = new Map<string, Set<string>>();
+  let live: LiveHandlers | null = null;
+  let closed = true;
+  let listening = false;
+  let dropped = false;
+
+  // Offline as soon as the browser says so (the socket can take half a
+  // minute to notice); otherwise by whether every topic is joined.
+  const publish = () => {
+    if (closed) return;
+    const states = [...joined.values()];
+    const connection: Connection = !navigator.onLine
+      ? "offline"
+      : states.length > 0 && states.every(Boolean)
+        ? "connected"
+        : dropped
+          ? "offline"
+          : "connecting";
+    live?.onConnection(connection);
+  };
+  const wentOffline = () => {
+    online.forEach((seen) => seen.clear());
+    publish();
+  };
 
   return {
     async load() {
@@ -74,22 +113,25 @@ export function createSupabaseSource(): DataSource {
       const userId = auth?.claims?.sub;
       if (!userId) throw new Error("Not signed in");
 
-      const [profiles, clubs, clubMembers, channels] = await Promise.all([
-        supabase
-          .from("profiles")
-          .select("id, user_id, display_name, avatar_seed"),
-        supabase.from("clubs").select("*").order("created_at"),
-        supabase.from("club_members").select("club_id, profile_id"),
-        supabase.from("channels").select("*").order("name"),
-      ]).then(
-        (results) =>
-          [
-            unwrap(results[0]),
-            unwrap(results[1]),
-            unwrap(results[2]),
-            unwrap(results[3]),
-          ] as const,
-      );
+      const [profiles, clubs, clubMembers, channels, channelMembers] =
+        await Promise.all([
+          supabase
+            .from("profiles")
+            .select("id, user_id, display_name, avatar_seed, avatar_path"),
+          supabase.from("clubs").select("*").order("created_at"),
+          supabase.from("club_members").select("club_id, profile_id"),
+          supabase.from("channels").select("*").order("name"),
+          supabase.from("channel_members").select("channel_id, profile_id"),
+        ]).then(
+          (results) =>
+            [
+              unwrap(results[0]),
+              unwrap(results[1]),
+              unwrap(results[2]),
+              unwrap(results[3]),
+              unwrap(results[4]),
+            ] as const,
+        );
 
       const mine = profiles.find((p) => p.user_id === userId);
       if (!mine) throw new Error("No profile");
@@ -114,14 +156,24 @@ export function createSupabaseSource(): DataSource {
           memberIds: clubMembers
             .filter((m) => m.club_id === club.id)
             .map((m) => m.profile_id),
+          ownerId: club.owner_id,
+          inviteCode: club.invite_code,
         })),
         channels: channels.map((channel): Channel => ({
           id: channel.id,
           clubId: channel.club_id,
-          name: channel.name,
+          name: channel.name ?? "",
           topic: channel.topic,
           isPrivate: channel.is_private,
           isMember: joined.has(channel.id),
+          memberIds: channelMembers
+            .filter((m) => m.channel_id === channel.id)
+            .map((m) => m.profile_id),
+          creatorId: channel.creator_id,
+          isDm: channel.is_dm,
+          lastMessageAt: channel.last_message_at
+            ? iso(channel.last_message_at)
+            : null,
         })),
         unread,
       };
@@ -176,6 +228,158 @@ export function createSupabaseSource(): DataSource {
       );
     },
 
+    async createClub({ name, description, crest, pair }) {
+      return unwrap(
+        await supabase.rpc("create_club", {
+          name,
+          description,
+          crest,
+          color_pair: pair,
+        }),
+      );
+    },
+
+    async loadInvite(code) {
+      const [row] = unwrap(await supabase.rpc("club_invite", { code }));
+      if (!row) return null;
+      return {
+        club: {
+          id: row.id,
+          name: row.name,
+          description: row.description,
+          crest: row.crest,
+          colors: {
+            pair: row.color_pair,
+            club: row.club_color,
+            accent: row.accent_color,
+          },
+        },
+        members: row.members,
+        joined: row.joined,
+      };
+    },
+
+    async joinClub(code) {
+      return unwrap(await supabase.rpc("join_club", { code }));
+    },
+
+    async leaveClub(clubId) {
+      const { error } = await supabase.rpc("leave_club", { club: clubId });
+      if (error) throw error;
+    },
+
+    async updateClub(clubId, { name, description, crest, pair }) {
+      const { error } = await supabase.rpc("update_club", {
+        club: clubId,
+        name,
+        description,
+        crest,
+        color_pair: pair,
+      });
+      if (error) throw error;
+    },
+
+    async deleteClub(clubId) {
+      const { error } = await supabase.rpc("delete_club", { club: clubId });
+      if (error) throw error;
+    },
+
+    async createChannel(clubId, { name, topic, isPrivate }) {
+      return unwrap(
+        await supabase.rpc("create_channel", {
+          club: clubId,
+          name,
+          topic,
+          is_private: isPrivate,
+        }),
+      );
+    },
+
+    async joinChannel(channelId) {
+      const { error } = await supabase.rpc("join_channel", {
+        channel: channelId,
+      });
+      if (error) throw error;
+    },
+
+    async leaveChannel(channelId) {
+      const { error } = await supabase.rpc("leave_channel", {
+        channel: channelId,
+      });
+      if (error) throw error;
+    },
+
+    async updateChannel(channelId, { name, topic }) {
+      const { error } = await supabase.rpc("update_channel", {
+        channel: channelId,
+        name,
+        topic,
+      });
+      if (error) throw error;
+    },
+
+    async addChannelMember(channelId, profileId) {
+      const { error } = await supabase.rpc("add_channel_member", {
+        channel: channelId,
+        profile: profileId,
+      });
+      if (error) throw error;
+    },
+
+    async deleteChannel(channelId) {
+      const { error } = await supabase.rpc("delete_channel", {
+        channel: channelId,
+      });
+      if (error) throw error;
+    },
+
+    async updateProfile({ displayName, avatar }) {
+      const { data: auth } = await supabase.auth.getClaims();
+      const userId = auth?.claims?.sub;
+      if (!userId) throw new Error("Not signed in");
+
+      const patch: { display_name: string; avatar_path?: string | null } = {
+        display_name: displayName,
+      };
+      if (avatar === null) patch.avatar_path = null;
+      else if (avatar) {
+        // A new name each time, so no browser shows the old picture.
+        const path = `${userId}/${crypto.randomUUID()}.jpg`;
+        const { error } = await supabase.storage
+          .from(AVATARS)
+          .upload(path, avatar, {
+            contentType: "image/jpeg",
+            cacheControl: "31536000",
+          });
+        if (error) throw error;
+        patch.avatar_path = path;
+      }
+
+      const { error } = await supabase
+        .from("profiles")
+        .update(patch)
+        .eq("user_id", userId);
+      if (error) throw error;
+
+      // Clear out the pictures that are no longer used. If this fails,
+      // the next change tries again.
+      if (avatar !== undefined) {
+        const { data: files } = await supabase.storage
+          .from(AVATARS)
+          .list(userId);
+        const old = (files ?? [])
+          .map((file) => `${userId}/${file.name}`)
+          .filter((path) => path !== patch.avatar_path);
+        if (old.length) await supabase.storage.from(AVATARS).remove(old);
+      }
+    },
+
+    async openDm(clubId, profileId) {
+      return unwrap(
+        await supabase.rpc("open_dm", { club: clubId, other: profileId }),
+      );
+    },
+
     async sendMessage({ channelId, body, clientId, parentId }, authorId) {
       const { data, error } = await supabase
         .from("messages")
@@ -208,139 +412,159 @@ export function createSupabaseSource(): DataSource {
 
     // One private topic per channel ('channel:<id>') carries its messages,
     // broadcast by the database, and typing, sent by clients. One per club
-    // ('club:<id>') carries presence. The database checks membership when
-    // each one is joined (supabase/migrations).
-    connect(snapshot, { onEvent, onConnection }) {
-      let closed = false;
-      const joined = new Map<string, boolean>();
-      const online = new Map<string, Set<string>>();
+    // ('club:<id>') carries presence and news of the club. The database
+    // checks membership when each one is joined (supabase/migrations).
+    //
+    // Called again with a newer snapshot, it keeps the topics that are
+    // still wanted, leaves the ones that aren't and joins the new ones, so
+    // joining a channel doesn't drop the connection to everything else.
+    connect(snapshot, handlers) {
+      live = handlers;
+      closed = false;
+      if (!listening) {
+        listening = true;
+        window.addEventListener("online", publish);
+        window.addEventListener("offline", wentOffline);
+      }
 
-      // Offline as soon as the browser says so (the socket can take half a
-      // minute to notice); otherwise by whether every topic is joined.
-      const publish = () => {
-        if (closed) return;
-        const states = [...joined.values()];
-        const connection: Connection = !navigator.onLine
-          ? "offline"
-          : states.length > 0 && states.every(Boolean)
-            ? "connected"
-            : dropped
-              ? "offline"
-              : "connecting";
-        onConnection(connection);
-      };
-      let dropped = false;
-      const report = (topic: string, status: string) => {
-        joined.set(topic, status === "SUBSCRIBED");
-        // A topic that closes, errors or times out; one that's still
-        // joining for the first time is only "connecting".
-        dropped = status !== "SUBSCRIBED";
-        publish();
-      };
-      const wentOffline = () => {
-        online.forEach((seen) => seen.clear());
-        publish();
-      };
-      window.addEventListener("online", publish);
-      window.addEventListener("offline", wentOffline);
+      const mine = `user:${snapshot.me.id}`;
+      const wanted = new Set([
+        mine,
+        ...snapshot.clubs.map((club) => `club:${club.id}`),
+        ...snapshot.channels.filter((c) => c.isMember).map((c) => c.id),
+      ]);
+      for (const [key, topic] of topics)
+        if (!wanted.has(key)) {
+          topics.delete(key);
+          joined.delete(key);
+          online.delete(key);
+          void supabase.removeChannel(topic);
+        }
 
       // Realtime needs the session's token before a private topic is joined.
       void supabase.realtime.setAuth().then(() => {
-        if (closed) return;
+        // Stopped, or overtaken by a newer snapshot.
+        if (closed || live !== handlers) return;
 
-        for (const channel of snapshot.channels.filter((c) => c.isMember)) {
-          const name = `channel:${channel.id}`;
-          joined.set(name, false);
-          const topic = supabase
-            .channel(name, { config: { private: true } })
-            .on("broadcast", { event: "INSERT" }, ({ payload }) => {
-              if (payload?.record?.id)
-                onEvent({
-                  type: "message",
-                  message: toMessage(payload.record),
-                });
-            })
-            // The sender names themself here, so treat it as a hint, never
-            // as proof of who's there.
-            .on("broadcast", { event: "typing" }, ({ payload }) => {
-              if (typeof payload?.profileId === "string")
-                onEvent({
-                  type: "typing",
-                  channelId: channel.id,
-                  profileId: payload.profileId,
-                  seconds: payload.typing ? TYPING_SECONDS : 0,
-                });
-            })
-            .subscribe((status) => report(name, status));
-          topics.set(channel.id, topic);
+        // Joins a topic, and reports how it's doing for as long as it's the
+        // one in use: a topic that has been left still says it closed.
+        const join = (key: string, topic: Topic, onJoined?: () => void) => {
+          joined.set(key, false);
+          topics.set(key, topic);
+          topic.subscribe((status) => {
+            if (topics.get(key) !== topic) return;
+            joined.set(key, status === "SUBSCRIBED");
+            // A topic that closes, errors or times out; one that's still
+            // joining for the first time is only "connecting".
+            dropped = status !== "SUBSCRIBED";
+            if (status === "SUBSCRIBED") onJoined?.();
+            // The store forgets presence when the connection drops, so
+            // the next sync has to report everyone again.
+            else online.get(key)?.clear();
+            publish();
+          });
+        };
+
+        for (const channel of snapshot.channels) {
+          if (!channel.isMember || topics.has(channel.id)) continue;
+          join(
+            channel.id,
+            supabase
+              .channel(`channel:${channel.id}`, { config: { private: true } })
+              .on("broadcast", { event: "INSERT" }, ({ payload }) => {
+                if (payload?.record?.id)
+                  live?.onEvent({
+                    type: "message",
+                    message: toMessage(payload.record),
+                  });
+              })
+              // The sender names themself here, so treat it as a hint,
+              // never as proof of who's there.
+              .on("broadcast", { event: "typing" }, ({ payload }) => {
+                if (typeof payload?.profileId === "string")
+                  live?.onEvent({
+                    type: "typing",
+                    channelId: channel.id,
+                    profileId: payload.profileId,
+                    seconds: payload.typing ? TYPING_SECONDS : 0,
+                  });
+              }),
+          );
         }
 
-        // This person's own topic: what they read on another device.
-        const mine = `user:${snapshot.me.id}`;
-        joined.set(mine, false);
-        topics.set(
-          mine,
-          supabase
-            .channel(mine, { config: { private: true } })
-            .on("broadcast", { event: "read" }, ({ payload }) => {
-              if (
-                typeof payload?.channelId === "string" &&
-                typeof payload?.lastReadAt === "string"
+        // This person's own topic: what they read on another device, and
+        // news of the private channels they're in.
+        if (!topics.has(mine))
+          join(
+            mine,
+            supabase
+              .channel(mine, { config: { private: true } })
+              .on("broadcast", { event: "changed" }, () =>
+                live?.onEvent({ type: "changed" }),
               )
-                onEvent({
-                  type: "read",
-                  channelId: payload.channelId,
-                  lastReadAt: iso(payload.lastReadAt),
-                });
-            })
-            .subscribe((status) => report(mine, status)),
-        );
+              .on("broadcast", { event: "read" }, ({ payload }) => {
+                if (
+                  typeof payload?.channelId === "string" &&
+                  typeof payload?.lastReadAt === "string"
+                )
+                  live?.onEvent({
+                    type: "read",
+                    channelId: payload.channelId,
+                    lastReadAt: iso(payload.lastReadAt),
+                  });
+              }),
+          );
 
         for (const club of snapshot.clubs) {
-          const name = `club:${club.id}`;
-          joined.set(name, false);
+          const key = `club:${club.id}`;
+          if (topics.has(key)) continue;
           const seen = new Set<string>();
-          online.set(club.id, seen);
+          online.set(key, seen);
           const topic = supabase
-            .channel(name, {
+            .channel(key, {
               config: { private: true, presence: { key: snapshot.me.id } },
             })
+            .on("broadcast", { event: "changed" }, () =>
+              live?.onEvent({ type: "changed" }),
+            )
             .on("presence", { event: "sync" }, () => {
               const now = new Set(Object.keys(topic.presenceState()));
               for (const id of now)
                 if (!seen.has(id))
-                  onEvent({
+                  live?.onEvent({
                     type: "presence",
                     profileId: id,
                     presence: "online",
                   });
               for (const id of seen)
                 if (!now.has(id))
-                  onEvent({
+                  live?.onEvent({
                     type: "presence",
                     profileId: id,
                     presence: "offline",
                   });
               seen.clear();
               now.forEach((id) => seen.add(id));
-            })
-            .subscribe((status) => {
-              report(name, status);
-              if (status === "SUBSCRIBED") void topic.track({});
-              // The store forgets presence when the connection drops, so
-              // the next sync has to report everyone again.
-              else seen.clear();
             });
-          topics.set(name, topic);
+          join(key, topic, () => void topic.track({}));
         }
+
+        publish();
       });
 
       return () => {
+        // A stop that was overtaken by a newer connect has nothing to do.
+        if (live !== handlers) return;
         closed = true;
+        live = null;
+        listening = false;
+        dropped = false;
         window.removeEventListener("online", publish);
         window.removeEventListener("offline", wentOffline);
         topics.forEach((topic) => void supabase.removeChannel(topic));
         topics.clear();
+        joined.clear();
+        online.clear();
       };
     },
 

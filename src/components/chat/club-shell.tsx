@@ -1,15 +1,20 @@
 "use client";
 
-import { Hash, Lock, LogOut } from "lucide-react";
+import { Hash, Lock, LogOut, Plus, Search, Settings } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import type { CSSProperties, ReactNode } from "react";
+import {
+  useParams,
+  useRouter,
+  useSelectedLayoutSegment,
+} from "next/navigation";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { UsualsMark } from "@/components/usuals-mark";
 import type { Club, Presence } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
 import { useBasePath, useChat, useIsGuest } from "./chat-provider";
 import { Crest } from "./crest";
+import { openQuickSwitcher } from "./quick-switcher";
 
 // A club's two stored colors; tokens.css derives the rest inside [data-club].
 const clubColors = (club: Club) =>
@@ -32,6 +37,9 @@ export function ClubShell({ children }: { children: ReactNode }) {
   }>();
   const basePath = useBasePath();
   const club = useChat((state) => state.clubs.find((c) => c.id === clubId));
+  // On phones, the list is the club's own page; anything inside the club
+  // (a conversation, its settings) takes the whole screen.
+  const inConversation = useSelectedLayoutSegment() !== null;
 
   if (!club) {
     return (
@@ -48,8 +56,6 @@ export function ClubShell({ children }: { children: ReactNode }) {
       </main>
     );
   }
-
-  const inConversation = Boolean(channelId);
 
   return (
     <div
@@ -77,6 +83,7 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
   const channels = useChat((state) => state.channels);
   const unread = useChat((state) => state.unread);
   const basePath = useBasePath();
+  const guest = useIsGuest();
 
   return (
     <nav
@@ -91,8 +98,12 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
       <ul className="flex gap-3 tablet:flex-col">
         {clubs.map((club) => {
           const current = club.id === currentId;
-          const hasUnread = channels.some(
-            (c) => c.clubId === club.id && unread[c.id]?.count > 0,
+          const mine = channels.filter((c) => c.clubId === club.id);
+          const hasUnread = mine.some((c) => unread[c.id]?.count > 0);
+          // A mention is the louder of the two: a count, not a dot.
+          const mentions = mine.reduce(
+            (sum, c) => sum + (unread[c.id]?.mentions ?? 0),
+            0,
           );
           return (
             <li key={club.id} className="relative flex">
@@ -105,7 +116,11 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
               <Link
                 href={`${basePath}/${club.id}`}
                 aria-label={
-                  hasUnread ? `${club.name}, unread messages` : club.name
+                  mentions > 0
+                    ? `${club.name}, ${mentions} ${mentions === 1 ? "mention" : "mentions"}`
+                    : hasUnread
+                      ? `${club.name}, unread messages`
+                      : club.name
                 }
                 aria-current={current ? "true" : undefined}
                 data-club={club.colors.pair}
@@ -114,16 +129,36 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
               >
                 <Crest crest={club.crest} size={22} />
               </Link>
-              {hasUnread && (
+              {mentions > 0 ? (
                 <span
                   aria-hidden="true"
-                  className="absolute -top-1 -right-1 h-3 w-3 rounded-full bg-white ring-2 ring-shell"
-                />
+                  className={`${badge} absolute -top-1.5 -right-1.5 bg-accent text-on-accent ring-2 ring-shell`}
+                  data-club={club.colors.pair}
+                  style={clubColors(club)}
+                >
+                  {mentions > 99 ? "99+" : mentions}
+                </span>
+              ) : (
+                hasUnread && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-1 -right-1 h-3 w-3 rounded-full bg-white ring-2 ring-shell"
+                  />
+                )
               )}
             </li>
           );
         })}
       </ul>
+      {/* Guests can't start a club: for them this is the way to sign up. */}
+      <Link
+        href={guest ? "/sign-up" : `${basePath}/new`}
+        aria-label={guest ? "Sign up to start a club" : "Start a club"}
+        title={guest ? "Sign up to start a club" : "Start a club"}
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-shell-line text-shell-text outline-offset-2 outline-white transition-colors duration-(--motion) ease-out hover:border-shell-text focus-visible:outline-2"
+      >
+        <Plus size={22} strokeWidth={1.75} aria-hidden="true" />
+      </Link>
     </nav>
   );
 }
@@ -140,7 +175,10 @@ function ChannelList({
   const guest = useIsGuest();
   const allChannels = useChat((state) => state.channels);
   const unread = useChat((state) => state.unread);
-  const channels = allChannels.filter((c) => c.clubId === club.id);
+  // The channels this person is in. The rest are in All channels.
+  const channels = allChannels.filter(
+    (c) => c.clubId === club.id && c.isMember && !c.isDm,
+  );
   const members = club.memberIds.length;
 
   return (
@@ -157,7 +195,37 @@ function ChannelList({
             {members} {members === 1 ? "member" : "members"}
           </p>
         </div>
+        {!guest && (
+          <Link
+            href={`${basePath}/${club.id}/settings`}
+            aria-label="Club settings and invite link"
+            title="Club settings and invite link"
+            className="ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep hover:text-on-club focus-visible:outline-2 tablet:h-9 tablet:w-9"
+          >
+            <Settings size={20} strokeWidth={1.75} aria-hidden="true" />
+          </Link>
+        )}
       </header>
+
+      {/* The shortcut's visible twin: nothing here is keyboard-only. */}
+      <div className="px-2 pb-1">
+        <button
+          type="button"
+          onClick={openQuickSwitcher}
+          aria-keyshortcuts="Control+K Meta+K"
+          className="flex h-11 w-full items-center gap-2 rounded-sm bg-club-deep px-2 text-left text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:text-on-club focus-visible:outline-2 tablet:h-8"
+        >
+          <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">Jump to…</span>
+          <kbd
+            aria-hidden="true"
+            className="hidden font-text text-xs desktop:inline"
+          >
+            {/* Only ever rendered in the browser, once the data is in. */}
+            {/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}
+          </kbd>
+        </button>
+      </div>
 
       <nav
         aria-label={club.name}
@@ -166,6 +234,11 @@ function ChannelList({
         <h2 className="px-2 pt-3 pb-2 font-display text-display-2xs uppercase">
           Channels
         </h2>
+        {channels.length === 0 && (
+          <p className="px-2 py-2 text-sm">
+            You&apos;re not in any channels here yet.
+          </p>
+        )}
         <ul className="flex flex-col gap-0.5">
           {channels.map((channel) => {
             const current = channel.id === currentChannelId;
@@ -221,13 +294,24 @@ function ChannelList({
             );
           })}
         </ul>
+        {/* Every other channel in the club, and the way to start one. */}
+        {!guest && (
+          <Link
+            href={`${basePath}/${club.id}/channels`}
+            className="mt-0.5 flex h-11 items-center gap-2 rounded-sm px-2 text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep hover:text-on-club focus-visible:outline-2 tablet:h-8"
+          >
+            <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+            Browse channels
+          </Link>
+        )}
 
+        <DmList club={club} currentChannelId={currentChannelId} />
         <MemberList club={club} />
       </nav>
 
       {me && (
         <footer className="flex items-center gap-3 border-t border-club-active px-4 py-3">
-          <Avatar seed={me.avatarSeed} className="h-8 w-8" />
+          <Avatar seed={me.avatarSeed} url={me.avatarUrl} className="h-8 w-8" />
           {guest ? (
             <>
               {/* Always on screen: this is a guest view, and it isn't kept. */}
@@ -246,9 +330,14 @@ function ChannelList({
             </>
           ) : (
             <>
-              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-on-club">
-                {me.displayName}
-              </span>
+              <Link
+                href={`${basePath}/settings`}
+                title="Your profile"
+                className="flex h-11 min-w-0 flex-1 items-center rounded-sm px-1 text-sm font-semibold text-on-club outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep focus-visible:outline-2 tablet:h-9"
+              >
+                <span className="truncate">{me.displayName}</span>
+                <span className="sr-only">: your profile</span>
+              </Link>
               <form action={signOut}>
                 <button
                   type="submit"
@@ -267,11 +356,116 @@ function ChannelList({
   );
 }
 
-// Who's in the club, with the people who are around first. Presence has a
-// shape as well as a color, and is in each person's accessible name.
-function MemberList({ club }: { club: Club }) {
+// This person's DMs in the club, the most recent first. One appears once
+// something has been said in it, so opening a DM by mistake leaves no trace.
+function DmList({
+  club,
+  currentChannelId,
+}: {
+  club: Club;
+  currentChannelId?: string;
+}) {
+  const basePath = useBasePath();
+  const myId = useChat((state) => state.me?.id);
+  const channels = useChat((state) => state.channels);
+  const unread = useChat((state) => state.unread);
   const profiles = useChat((state) => state.profiles);
   const presence = useChat((state) => state.presence);
+
+  const dms = channels
+    .filter((c) => c.clubId === club.id && c.isDm && c.isMember)
+    .map((channel) => ({
+      channel,
+      other: profiles[channel.memberIds.find((id) => id !== myId) ?? ""],
+      count: unread[channel.id]?.count ?? 0,
+    }))
+    .filter(
+      ({ channel, other, count }) =>
+        // Someone who has left the club takes their DM with them.
+        other !== undefined &&
+        club.memberIds.includes(other.id) &&
+        (channel.lastMessageAt !== null ||
+          count > 0 ||
+          channel.id === currentChannelId),
+    )
+    .sort((a, b) =>
+      (b.channel.lastMessageAt ?? "").localeCompare(
+        a.channel.lastMessageAt ?? "",
+      ),
+    );
+
+  return (
+    <>
+      <h2 className="px-2 pt-6 pb-2 font-display text-display-2xs uppercase">
+        Direct messages
+      </h2>
+      {dms.length === 0 ? (
+        <p className="px-2 pb-1 text-sm">
+          Pick someone under Members to message them.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-0.5">
+          {dms.map(({ channel, other, count }) => {
+            const current = channel.id === currentChannelId;
+            const status = presence[other.id] ?? "offline";
+            return (
+              <li key={channel.id}>
+                <Link
+                  href={`${basePath}/${club.id}/${channel.id}`}
+                  aria-current={current ? "page" : undefined}
+                  className={`flex h-11 items-center gap-2 rounded-sm px-2 text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out focus-visible:outline-2 tablet:h-8 ${
+                    current
+                      ? "bg-club-active font-semibold text-on-club"
+                      : count > 0
+                        ? "font-semibold text-on-club hover:bg-club-deep"
+                        : "hover:bg-club-deep"
+                  }`}
+                >
+                  <span className="relative shrink-0">
+                    <Avatar
+                      seed={other.avatarSeed}
+                      url={other.avatarUrl}
+                      className="h-5 w-5 rounded-xs"
+                    />
+                    <PresenceMark presence={status} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {other.displayName}
+                  </span>
+                  <span className="sr-only">
+                    , {status}
+                    {count > 0 && `, ${count} unread`}
+                  </span>
+                  {count > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className={`${badge} bg-accent text-on-accent`}
+                    >
+                      {count > 99 ? "99+" : count}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+}
+
+// Who's in the club, with the people who are around first. Presence has a
+// shape as well as a color, and is in each person's accessible name.
+// Picking someone opens your DM with them.
+function MemberList({ club }: { club: Club }) {
+  const router = useRouter();
+  const basePath = useBasePath();
+  const myId = useChat((state) => state.me?.id);
+  const profiles = useChat((state) => state.profiles);
+  const presence = useChat((state) => state.presence);
+  const openDm = useChat((state) => state.openDm);
+  const [opening, setOpening] = useState<string>();
+  const [failed, setFailed] = useState(false);
 
   const members = club.memberIds
     .map((id) => profiles[id])
@@ -286,25 +480,68 @@ function MemberList({ club }: { club: Club }) {
         a.displayName.localeCompare(b.displayName),
     );
 
+  async function message(profileId: string) {
+    if (opening) return;
+    setOpening(profileId);
+    setFailed(false);
+    try {
+      const id = await openDm(club.id, profileId);
+      router.push(`${basePath}/${club.id}/${id}`);
+    } catch {
+      setFailed(true);
+    } finally {
+      setOpening(undefined);
+    }
+  }
+
   return (
     <>
       <h2 className="px-2 pt-6 pb-2 font-display text-display-2xs uppercase">
         Members
       </h2>
+      <p role="alert" className="px-2 text-sm text-on-club">
+        {failed && "Couldn't open that conversation. Try again."}
+      </p>
       <ul className="flex flex-col gap-0.5">
-        {members.map((member) => (
-          <li
-            key={member.id}
-            className={`flex h-8 items-center gap-2 px-2 text-sm ${member.presence === "offline" ? "" : "text-on-club"}`}
-          >
-            <span className="relative">
-              <Avatar seed={member.avatarSeed} className="h-5 w-5 rounded-xs" />
-              <PresenceMark presence={member.presence} />
-            </span>
-            <span className="truncate">{member.displayName}</span>
-            <span className="sr-only">, {member.presence}</span>
-          </li>
-        ))}
+        {members.map((member) => {
+          const row = (
+            <>
+              <span className="relative shrink-0">
+                <Avatar
+                  seed={member.avatarSeed}
+                  url={member.avatarUrl}
+                  className="h-5 w-5 rounded-xs"
+                />
+                <PresenceMark presence={member.presence} />
+              </span>
+              <span className="truncate">{member.displayName}</span>
+            </>
+          );
+          const tone = member.presence === "offline" ? "" : "text-on-club";
+          return (
+            <li key={member.id}>
+              {member.id === myId ? (
+                <div
+                  className={`flex h-11 items-center gap-2 px-2 text-sm tablet:h-8 ${tone}`}
+                >
+                  {row}
+                  <span className="shrink-0">(you)</span>
+                  <span className="sr-only">, {member.presence}</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => message(member.id)}
+                  aria-busy={opening === member.id}
+                  aria-label={`Message ${member.displayName}, ${member.presence}`}
+                  className={`flex h-11 w-full items-center gap-2 rounded-sm px-2 text-left text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep hover:text-on-club focus-visible:outline-2 tablet:h-8 ${tone}`}
+                >
+                  {row}
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </>
   );

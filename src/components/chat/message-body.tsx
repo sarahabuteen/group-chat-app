@@ -37,9 +37,10 @@ export function MessageBody({
     }
 
     const channel = channels.find((c) => c.id === id);
-    if (!channel) {
-      // A channel this person can't see has no name here. Channels can't be
-      // deleted yet; when they can, tell the two apart (data/README.md).
+    if (!channel || channel.isDm) {
+      // A channel this person can't see has no name here. A deleted one
+      // reads the same: telling them apart would mean asking the database
+      // about channels this person isn't allowed to know of.
       return (
         <span key={index} className="font-semibold text-ink-2">
           <Lock

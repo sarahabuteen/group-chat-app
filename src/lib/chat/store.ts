@@ -3,8 +3,12 @@ import type {
   Channel,
   ChatEvent,
   Club,
+  ChannelDraft,
+  ProfileDraft,
+  ClubDraft,
   Connection,
   DataSource,
+  Invite,
   Message,
   Page,
   Presence,
@@ -12,6 +16,8 @@ import type {
   Unread,
 } from "./types";
 
+// How long to wait for more changes to a club before loading it again.
+const CHANGE_DELAY = 500;
 // Reads are recorded at most this often per channel.
 const READ_DELAY = 800;
 // A typing event with no follow-up clears itself after this long.
@@ -53,6 +59,28 @@ export type ChatState = {
   // Loads everything and starts the live events. Returns how to stop them.
   start(): () => void;
   openChannel(channelId: string): Promise<void>;
+  // Clubs. Each makes the change, then loads everything again, so what's
+  // on screen is what the source says. They reject if the change fails.
+  createClub(draft: ClubDraft): Promise<string>;
+  // What an invite link leads to, or null if it leads nowhere.
+  loadInvite(code: string): Promise<Invite | null>;
+  joinClub(code: string): Promise<string>;
+  leaveClub(clubId: string): Promise<void>;
+  updateClub(clubId: string, draft: ClubDraft): Promise<void>;
+  deleteClub(clubId: string): Promise<void>;
+  // Channels: each resolves once the change shows in the lists here.
+  createChannel(clubId: string, draft: ChannelDraft): Promise<string>;
+  joinChannel(channelId: string): Promise<void>;
+  leaveChannel(channelId: string): Promise<void>;
+  updateChannel(
+    channelId: string,
+    draft: Pick<ChannelDraft, "name" | "topic">,
+  ): Promise<void>;
+  addChannelMember(channelId: string, profileId: string): Promise<void>;
+  deleteChannel(channelId: string): Promise<void>;
+  updateProfile(draft: ProfileDraft): Promise<void>;
+  // The DM with someone in a club: resolves with its id once it's here.
+  openDm(clubId: string, profileId: string): Promise<string>;
   // Call when a channel comes on screen: decides where its "new" line goes.
   enterChannel(channelId: string): void;
   // Call as the newest message comes into view or leaves it.
@@ -212,6 +240,48 @@ export function createChatStore(source: DataSource) {
       }));
     }
 
+    let stopped = false;
+    let disconnect = () => {};
+    let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+
+    // Loads everything this person can see, and listens to it. Called at
+    // the start, and again whenever a club, a channel or its people
+    // change: a club or channel you've left goes quiet at once.
+    async function loadAndConnect() {
+      const snapshot = await source.load();
+      if (stopped) return;
+      set({
+        status: "ready",
+        me: snapshot.me,
+        profiles: Object.fromEntries(snapshot.profiles.map((p) => [p.id, p])),
+        clubs: snapshot.clubs,
+        channels: snapshot.channels,
+        unread: snapshot.unread,
+      });
+      // No disconnect first: the source moves to the new snapshot itself,
+      // keeping the live topics that are still wanted.
+      disconnect = source.connect(snapshot, {
+        onEvent: (event) => get().applyEvent(event),
+        onConnection: (connection) => {
+          const was = get().connection;
+          // Nobody is known to be around while we can't hear them.
+          set(
+            connection === "offline"
+              ? { connection, presence: {} }
+              : { connection },
+          );
+          if (connection === "connected" && was !== "connected") catchUp();
+        },
+      });
+    }
+
+    // After a change of this person's own making.
+    async function changed<T>(change: Promise<T>) {
+      const result = await change;
+      await loadAndConnect();
+      return result;
+    }
+
     // Runs whenever the connection comes up, the first time included:
     // messages can land between loading a channel and joining its topic.
     function catchUp() {
@@ -240,42 +310,11 @@ export function createChatStore(source: DataSource) {
       typing: {},
 
       start() {
-        let stopped = false;
-        let disconnect = () => {};
-
+        stopped = false;
         set({ status: "loading" });
-        source.load().then(
-          (snapshot) => {
-            if (stopped) return;
-            set({
-              status: "ready",
-              me: snapshot.me,
-              profiles: Object.fromEntries(
-                snapshot.profiles.map((p) => [p.id, p]),
-              ),
-              clubs: snapshot.clubs,
-              channels: snapshot.channels,
-              unread: snapshot.unread,
-            });
-            disconnect = source.connect(snapshot, {
-              onEvent: (event) => get().applyEvent(event),
-              onConnection: (connection) => {
-                const was = get().connection;
-                // Nobody is known to be around while we can't hear them.
-                set(
-                  connection === "offline"
-                    ? { connection, presence: {} }
-                    : { connection },
-                );
-                if (connection === "connected" && was !== "connected")
-                  catchUp();
-              },
-            });
-          },
-          () => {
-            if (!stopped) set({ status: "error" });
-          },
-        );
+        loadAndConnect().catch(() => {
+          if (!stopped) set({ status: "error" });
+        });
 
         // A tab that was asleep may have missed things without the
         // connection ever reporting a drop.
@@ -290,8 +329,10 @@ export function createChatStore(source: DataSource) {
 
         return () => {
           stopped = true;
+          clearTimeout(reloadTimer);
           document.removeEventListener("visibilitychange", woke);
           disconnect();
+          disconnect = () => {};
           typingTimers.forEach(clearTimeout);
           typingTimers.clear();
           readTimers.forEach(clearTimeout);
@@ -326,6 +367,39 @@ export function createChatStore(source: DataSource) {
             [channelId]: page.hasMore ? "more" : "done",
           },
         }));
+      },
+
+      createClub: (draft) => changed(source.createClub(draft)),
+      loadInvite: (code) => source.loadInvite(code),
+      joinClub: (code) => changed(source.joinClub(code)),
+      leaveClub: (clubId) => changed(source.leaveClub(clubId)),
+      updateClub: (clubId, draft) => changed(source.updateClub(clubId, draft)),
+      deleteClub: (clubId) => changed(source.deleteClub(clubId)),
+
+      createChannel: (clubId, draft) =>
+        changed(source.createChannel(clubId, draft)),
+      joinChannel: (channelId) => changed(source.joinChannel(channelId)),
+      leaveChannel: (channelId) => changed(source.leaveChannel(channelId)),
+      updateChannel: (channelId, draft) =>
+        changed(source.updateChannel(channelId, draft)),
+      addChannelMember: (channelId, profileId) =>
+        changed(source.addChannelMember(channelId, profileId)),
+      deleteChannel: (channelId) => changed(source.deleteChannel(channelId)),
+
+      updateProfile: (draft) => changed(source.updateProfile(draft)),
+
+      async openDm(clubId, profileId) {
+        // One that's already here needs no round trip.
+        const existing = get().channels.find(
+          (c) =>
+            c.isDm &&
+            c.isMember &&
+            c.clubId === clubId &&
+            c.memberIds.includes(profileId),
+        );
+        return existing
+          ? existing.id
+          : changed(source.openDm(clubId, profileId));
       },
 
       enterChannel(channelId) {
@@ -465,6 +539,21 @@ export function createChatStore(source: DataSource) {
                     },
                   }
                 : state.unread,
+              // A confirmed message newer than any here moves its DM up
+              // the list.
+              channels:
+                message.status ||
+                state.channels.every(
+                  (c) =>
+                    c.id !== message.channelId ||
+                    (c.lastMessageAt ?? "") >= message.createdAt,
+                )
+                  ? state.channels
+                  : state.channels.map((c) =>
+                      c.id === message.channelId
+                        ? { ...c, lastMessageAt: message.createdAt }
+                        : c,
+                    ),
               // The first unread message in an open channel gets the line.
               markers:
                 counts && unread.count === 0
@@ -486,6 +575,17 @@ export function createChatStore(source: DataSource) {
             };
           });
           if (get().reading === message.channelId) markRead(message.channelId);
+          return;
+        }
+
+        // Someone else changed a club this person is in. Several changes
+        // close together (a club deleted with all its members) are one
+        // reload.
+        if (event.type === "changed") {
+          clearTimeout(reloadTimer);
+          reloadTimer = setTimeout(() => {
+            loadAndConnect().catch(() => {});
+          }, CHANGE_DELAY);
           return;
         }
 

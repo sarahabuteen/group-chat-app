@@ -38,7 +38,14 @@ export async function updateSession(request: NextRequest) {
   const isProtected = PROTECTED.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`),
   );
-  if (isProtected && !signedIn) return redirectTo("/sign-in", request, response);
+  // Remember where they were going (an invite link, say) for after sign-in.
+  if (isProtected && !signedIn)
+    return redirectTo(
+      "/sign-in",
+      request,
+      response,
+      pathname === "/app" ? undefined : pathname,
+    );
   if (AUTH_PAGES.includes(pathname) && signedIn)
     return redirectTo("/app", request, response);
 
@@ -49,10 +56,16 @@ const PROTECTED = ["/app"];
 const AUTH_PAGES = ["/sign-in", "/sign-up"];
 
 // Carries over any refreshed session cookies, so they aren't lost.
-function redirectTo(path: string, request: NextRequest, from: NextResponse) {
+function redirectTo(
+  path: string,
+  request: NextRequest,
+  from: NextResponse,
+  next?: string,
+) {
   const url = request.nextUrl.clone();
   url.pathname = path;
   url.search = "";
+  if (next) url.searchParams.set("next", next);
   const redirect = NextResponse.redirect(url);
   from.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
   return redirect;

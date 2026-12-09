@@ -59,9 +59,12 @@ export type Database = {
           club_id: string
           created_at: string
           creator_id: string | null
+          dm_pair: string | null
           id: string
+          is_dm: boolean
           is_private: boolean
-          name: string
+          last_message_at: string | null
+          name: string | null
           topic: string | null
         }
         ComputedFields: never
@@ -69,18 +72,24 @@ export type Database = {
           club_id: string
           created_at?: string
           creator_id?: string | null
+          dm_pair?: string | null
           id?: string
+          is_dm?: boolean
           is_private?: boolean
-          name: string
+          last_message_at?: string | null
+          name?: string | null
           topic?: string | null
         }
         Update: {
           club_id?: string
           created_at?: string
           creator_id?: string | null
+          dm_pair?: string | null
           id?: string
+          is_dm?: boolean
           is_private?: boolean
-          name?: string
+          last_message_at?: string | null
+          name?: string | null
           topic?: string | null
         }
         Relationships: [
@@ -274,7 +283,45 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      add_channel_member: {
+        Args: { channel: string; profile: string }
+        Returns: undefined
+      }
+      club_invite: {
+        Args: { code: string }
+        Returns: {
+          accent_color: string
+          club_color: string
+          color_pair: string
+          crest: string
+          description: string
+          id: string
+          joined: boolean
+          members: number
+          name: string
+        }[]
+      }
+      create_channel: {
+        Args: { club: string; is_private: boolean; name: string; topic: string }
+        Returns: string
+      }
+      create_club: {
+        Args: {
+          color_pair: string
+          crest: string
+          description: string
+          name: string
+        }
+        Returns: string
+      }
+      delete_channel: { Args: { channel: string }; Returns: undefined }
+      delete_club: { Args: { club: string }; Returns: undefined }
+      join_channel: { Args: { channel: string }; Returns: undefined }
+      join_club: { Args: { code: string }; Returns: string }
+      leave_channel: { Args: { channel: string }; Returns: undefined }
+      leave_club: { Args: { club: string }; Returns: undefined }
       mark_read: { Args: { channel: string; read_at: string }; Returns: string }
+      open_dm: { Args: { club: string; other: string }; Returns: string }
       unread_counts: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -283,6 +330,20 @@ export type Database = {
           mentions: number
           unread: number
         }[]
+      }
+      update_channel: {
+        Args: { channel: string; name: string; topic: string }
+        Returns: undefined
+      }
+      update_club: {
+        Args: {
+          club: string
+          color_pair: string
+          crest: string
+          description: string
+          name: string
+        }
+        Returns: undefined
       }
     }
     Enums: {

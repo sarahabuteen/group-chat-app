@@ -9,6 +9,8 @@ const variants = {
   primary: "bg-club text-on-club hover:bg-club-active",
   secondary:
     "border border-rule-strong bg-ground text-ink hover:bg-card",
+  // DESIGN.md: a 1px danger border, never white on danger.
+  danger: "border border-danger bg-ground text-danger hover:bg-danger-tint",
 };
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {

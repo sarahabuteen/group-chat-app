@@ -3,7 +3,18 @@
 export type Profile = {
   id: string;
   displayName: string;
+  // What the generated avatar is drawn from.
   avatarSeed: string;
+  // The picture they uploaded, if they have.
+  avatarUrl: string | null;
+};
+
+// A change to your own profile. A new picture arrives already resized;
+// null goes back to the generated avatar, and leaving it out keeps
+// whichever is there.
+export type ProfileDraft = {
+  displayName: string;
+  avatar?: Blob | null;
 };
 
 export type Club = {
@@ -13,16 +24,53 @@ export type Club = {
   crest: string;
   colors: { pair: string; club: string; accent: string };
   memberIds: string[];
+  ownerId: string;
+  // What an invite link ends in. Empty for guests, who can't invite.
+  inviteCode: string;
 };
 
+// What someone fills in to create or edit a club.
+export type ClubDraft = {
+  name: string;
+  description: string;
+  crest: string;
+  // One of the curated pairs (src/lib/chat/clubs.ts).
+  pair: string;
+};
+
+// What an invite link shows before you join.
+export type Invite = {
+  club: Pick<Club, "id" | "name" | "description" | "crest" | "colors">;
+  members: number;
+  // Whether the person looking is in the club already.
+  joined: boolean;
+};
+
+// A channel, or a direct message: a private channel with no name and two
+// people in it.
 export type Channel = {
   id: string;
   clubId: string;
+  // Empty for a DM, which goes by the other person's name.
   name: string;
   topic: string | null;
   isPrivate: boolean;
   // Whether the person browsing has joined it.
   isMember: boolean;
+  memberIds: string[];
+  // Null once the person who made it has gone.
+  creatorId: string | null;
+  isDm: boolean;
+  // When its newest message was sent, if it has any.
+  lastMessageAt: string | null;
+};
+
+// What someone fills in to create a channel. Its name is already in the
+// stored form: lowercase letters, digits and hyphens.
+export type ChannelDraft = {
+  name: string;
+  topic: string;
+  isPrivate: boolean;
 };
 
 export type Message = {
@@ -84,6 +132,8 @@ export type NewMessage = {
 export type ChatEvent =
   | { type: "message"; message: Message }
   | { type: "presence"; profileId: string; presence: Presence }
+  // A club or a channel, or who's in it, changed: load everything again.
+  | { type: "changed" }
   // This person read a channel up to here, on this device or another.
   | { type: "read"; channelId: string; lastReadAt: string }
   // Someone is typing, for this many seconds unless more arrives. Zero
@@ -120,8 +170,32 @@ export type DataSource = {
   loadUnread(): Promise<Record<string, Unread>>;
   // Records that this person has read a channel up to a moment.
   markRead(channelId: string, lastReadAt: string): Promise<void>;
+  // Clubs. Each returns once the change is made; the store then loads
+  // everything again. Guests can't do any of these.
+  createClub(draft: ClubDraft): Promise<string>;
+  // Null when no club has this invite.
+  loadInvite(code: string): Promise<Invite | null>;
+  joinClub(code: string): Promise<string>;
+  leaveClub(clubId: string): Promise<void>;
+  updateClub(clubId: string, draft: ClubDraft): Promise<void>;
+  deleteClub(clubId: string): Promise<void>;
+  // Channels, the same way. Each rejects with `code: "23505"` when the
+  // club already has a channel of that name.
+  createChannel(clubId: string, draft: ChannelDraft): Promise<string>;
+  joinChannel(channelId: string): Promise<void>;
+  leaveChannel(channelId: string): Promise<void>;
+  updateChannel(
+    channelId: string,
+    draft: Pick<ChannelDraft, "name" | "topic">,
+  ): Promise<void>;
+  addChannelMember(channelId: string, profileId: string): Promise<void>;
+  deleteChannel(channelId: string): Promise<void>;
+  updateProfile(draft: ProfileDraft): Promise<void>;
+  // The DM with someone in a club, made if this is the first time.
+  openDm(clubId: string, profileId: string): Promise<string>;
   // Starts the live events for everything in the snapshot. Returns how to
-  // stop them.
+  // stop them. Called again with a newer snapshot, it moves to that one,
+  // keeping what's still wanted.
   connect(snapshot: Snapshot, handlers: LiveHandlers): () => void;
   // Tells the others in a channel that this person is typing, or stopped.
   sendTyping(channelId: string, profileId: string, typing: boolean): void;

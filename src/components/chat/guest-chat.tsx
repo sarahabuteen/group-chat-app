@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { createGuestSource } from "@/lib/chat/guest-source";
 import { ChatProvider, useChat } from "./chat-provider";
+import { QuickSwitcher } from "./quick-switcher";
 
 // The guest's app: the same chat, reading from the sample data in this tab.
 export function GuestChat({ children }: { children: ReactNode }) {
@@ -18,7 +19,13 @@ export function GuestChat({ children }: { children: ReactNode }) {
 function Gate({ children }: { children: ReactNode }) {
   const status = useChat((state) => state.status);
 
-  if (status === "ready") return children;
+  if (status === "ready")
+    return (
+      <>
+        {children}
+        <QuickSwitcher />
+      </>
+    );
 
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-4 p-4 text-center">
