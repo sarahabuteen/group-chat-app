@@ -1,12 +1,16 @@
 "use client";
 
 import { ArrowDown, CircleAlert } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
@@ -20,6 +24,7 @@ import {
   type Acting,
 } from "./message-actions";
 import { MessageBody } from "./message-body";
+import { summarizeThreads, type ThreadSummary } from "@/lib/chat/threads";
 
 const GROUP_WINDOW = 5 * 60 * 1000;
 // How close to the bottom still counts as reading the newest messages.
@@ -61,13 +66,18 @@ function relativeDay(date: Date) {
 export function MessageList({
   channelId,
   label,
+  threadHref,
 }: {
   channelId: string;
+  // Where a message's thread opens.
+  threadHref(messageId: string): string;
   // What the conversation is called in a sentence: "#routes", or "your
   // conversation with Fran Whitlock".
   label: string;
 }) {
+  const router = useRouter();
   const all = useChat((state) => state.messages[channelId]);
+  const threadReads = useChat((state) => state.threadReads);
   const history = useChat((state) => state.history[channelId]);
   const loadOlder = useChat((state) => state.loadOlder);
   const enterChannel = useChat((state) => state.enterChannel);
@@ -91,51 +101,20 @@ export function MessageList({
   // place when older messages are added above them.
   const lastHeight = useRef(0);
 
-  // Thread replies stay out of the channel until threads are built (stage 4).
-  const messages = all?.filter((m) => !m.parentId);
+  // Replies live in their thread; the channel shows a summary of each on
+  // the message it hangs from.
+  const messages = useMemo(() => all?.filter((m) => !m.parentId), [all]);
   const newest = messages?.at(-1)?.id;
   const oldest = all?.[0]?.id;
   const ready = Boolean(messages && history);
-  // The list is one Tab stop: the message the arrow keys were last on, or
-  // the newest. Every other message is reached with the arrows.
-  const [focusedId, setFocusedId] = useState<string | null>(null);
-  const tabStop = messages?.some((m) => m.clientId === focusedId)
-    ? focusedId
-    : messages?.at(-1)?.clientId;
-
-  function onKeyDown(event: KeyboardEvent<HTMLOListElement>) {
-    // Only from a message itself, not from a button or link inside one.
-    const row = event.target as HTMLElement;
-    if (!row.matches("[data-message]")) return;
-    if (event.key === "Escape") {
-      document.getElementById(composerId(channelId))?.focus();
-      return;
-    }
-    // The same actions a press and hold opens, for a keyboard.
-    if (event.key === "Enter" && row.dataset.sent !== undefined) {
-      event.preventDefault();
-      setActing({ clientId: row.dataset.message!, view: "actions" });
-      return;
-    }
-    const rows = [
-      ...event.currentTarget.querySelectorAll<HTMLElement>("[data-message]"),
-    ];
-    const index = rows.indexOf(row);
-    const next =
-      event.key === "ArrowUp"
-        ? rows[index - 1]
-        : event.key === "ArrowDown"
-          ? rows[index + 1]
-          : event.key === "Home"
-            ? rows[0]
-            : event.key === "End"
-              ? rows.at(-1)
-              : undefined;
-    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-    // Stops the keys from scrolling the list as well as moving.
-    event.preventDefault();
-    next?.focus();
-  }
+  const keys = useMessageKeys(messages, {
+    onEscape: () => document.getElementById(composerId(channelId))?.focus(),
+    onEnter: (clientId) => setActing({ clientId, view: "actions" }),
+  });
+  const summaries = useMemo(
+    () => summarizeThreads(all ?? [], myId, threadReads),
+    [all, myId, threadReads],
+  );
   // The first message from someone else after the read position.
   const firstNew =
     marker && messages
@@ -269,23 +248,16 @@ export function MessageList({
                     ? `This is the start of ${label}.`
                     : null}
               </p>
-              <ol
-                aria-label={`Messages in ${label}`}
-                onKeyDown={onKeyDown}
-                onFocus={(event) => {
-                  const id = (event.target as HTMLElement).closest<HTMLElement>(
-                    "[data-message]",
-                  )?.dataset.message;
-                  if (id) setFocusedId(id);
-                }}
-              >
+              <ol aria-label={`Messages in ${label}`} {...keys.props}>
                 {messages.map((message, index) => (
                   <MessageRow
                     key={message.clientId}
                     message={message}
                     previous={messages[index - 1]}
                     firstNew={message.id === firstNew}
-                    tabStop={message.clientId === tabStop}
+                    tabStop={message.clientId === keys.tabStop}
+                    thread={summaries.get(message.id)}
+                    threadHref={threadHref(message.id)}
                     canReact={Boolean(canReact)}
                     acting={acting?.clientId === message.clientId}
                     onAct={(view) =>
@@ -308,6 +280,7 @@ export function MessageList({
         }
         view={acting?.view ?? "actions"}
         canReact={Boolean(canReact)}
+        onReply={(message) => router.push(threadHref(message.id))}
         onView={(view) => setActing((now) => now && { ...now, view })}
         onClose={() => setActing(null)}
       />
@@ -329,11 +302,14 @@ export function MessageList({
   );
 }
 
-function MessageRow({
+export function MessageRow({
   message,
   previous,
   firstNew,
   tabStop,
+  thread,
+  threadHref,
+  plain = false,
   canReact,
   acting,
   onAct,
@@ -345,12 +321,19 @@ function MessageRow({
   // Whether this is the message Tab lands on. Only its own buttons and
   // links can be tabbed to; the rest wait for the arrow keys to reach them.
   tabStop: boolean;
+  // The message's thread, if it has replies, and where it opens. Left out
+  // inside a thread, where there's nowhere further to go.
+  thread?: ThreadSummary;
+  threadHref?: string;
+  // Never under the day it was sent: a thread reads as one conversation.
+  plain?: boolean;
   canReact: boolean;
   // Whether this message's actions or picker are open.
   acting: boolean;
   // Opens this message's actions, or the emoji picker for it.
   onAct(view: Acting["view"]): void;
 }) {
+  const router = useRouter();
   const hold = useHold(() => onAct("actions"));
   const author = useChat((state) => state.profiles[message.authorId]);
   const retryMessage = useChat((state) => state.retryMessage);
@@ -381,7 +364,7 @@ function MessageRow({
 
   return (
     <>
-      {newDay && <DaySeparator date={sent} />}
+      {newDay && !plain && <DaySeparator date={sent} />}
       {firstNew && (
         <li data-new-line className="flex items-center gap-2 pt-3 pb-1">
           <span aria-hidden="true" className="h-0.5 flex-1 bg-accent" />
@@ -392,6 +375,7 @@ function MessageRow({
       )}
       <li
         data-message={message.clientId}
+        data-id={message.id}
         data-sent={confirmed ? "" : undefined}
         tabIndex={tabStop ? 0 : -1}
         {...(confirmed ? hold : null)}
@@ -442,6 +426,14 @@ function MessageRow({
               onPicker={() => onAct("picker")}
             />
           )}
+          {thread && threadHref && (
+            <ThreadLink
+              message={message}
+              thread={thread}
+              href={threadHref}
+              tabbable={tabStop}
+            />
+          )}
           {failed && (
             // An alert, so a screen reader hears that it didn't go.
             <p
@@ -485,11 +477,140 @@ function MessageRow({
             tabbable={tabStop}
             held={acting}
             onPicker={() => onAct("picker")}
+            onReply={threadHref ? () => router.push(threadHref) : undefined}
           />
         )}
       </li>
     </>
   );
+}
+
+// The reply summary under a message with a thread: a few faces, how many
+// replies, and when the last one came. It's the way into the thread, and
+// it's where the people in the thread see that there's something new.
+function ThreadLink({
+  message,
+  thread,
+  href,
+  tabbable,
+}: {
+  message: Message;
+  thread: ThreadSummary;
+  href: string;
+  tabbable: boolean;
+}) {
+  const profiles = useChat((state) => state.profiles);
+  const last = new Date(thread.lastReplyAt);
+  const when =
+    relativeDay(last) === "Today"
+      ? clock.format(last)
+      : (relativeDay(last) ?? dayLabel.format(last));
+  const replies = `${thread.count} ${thread.count === 1 ? "reply" : "replies"}`;
+
+  return (
+    <Link
+      href={href}
+      data-thread-summary={message.id}
+      tabIndex={tabbable ? 0 : -1}
+      className="group/thread mt-1 -ml-1.5 flex min-h-9 w-fit max-w-full flex-wrap items-center gap-x-2 rounded-md px-1.5 outline-offset-1 outline-club-ink focus-visible:outline-2"
+    >
+      <span aria-hidden="true" className="flex gap-0.5">
+        {thread.replierIds.map((id) => (
+          <Avatar
+            key={id}
+            seed={profiles[id]?.avatarSeed ?? id}
+            url={profiles[id]?.avatarUrl}
+            className="h-5 w-5 rounded-xs"
+          />
+        ))}
+      </span>
+      <span
+        className={`text-sm text-club-ink underline-offset-2 group-hover/thread:underline ${
+          thread.unread > 0 ? "font-bold" : "font-semibold"
+        }`}
+      >
+        {replies}
+      </span>
+      {thread.unread > 0 && (
+        <span className="rounded-xs bg-accent px-1.5 py-0.5 font-display text-display-2xs text-on-accent uppercase">
+          {thread.unread} new
+        </span>
+      )}
+      <span className="text-xs text-ink-3">
+        <span className="sr-only">, </span>Last reply {when}
+        <span className="sr-only">. Open thread</span>
+      </span>
+    </Link>
+  );
+}
+
+// A list of messages that's one Tab stop: the message the arrow keys were
+// last on, or the newest. Every other message is reached with the arrows.
+export function useMessageKeys(
+  messages: Message[] | undefined,
+  {
+    onEscape,
+    onEnter,
+  }: {
+    // Escape from a message: usually on to the composer.
+    onEscape(): void;
+    // Enter on a sent message: the same actions a press and hold opens.
+    onEnter(clientId: string): void;
+  },
+) {
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const tabStop = messages?.some((m) => m.clientId === focusedId)
+    ? focusedId
+    : messages?.at(-1)?.clientId;
+
+  return {
+    tabStop,
+    props: {
+      onFocus(event: FocusEvent<HTMLOListElement>) {
+        const id = (event.target as HTMLElement).closest<HTMLElement>(
+          "[data-message]",
+        )?.dataset.message;
+        if (id) setFocusedId(id);
+      },
+      onKeyDown(event: KeyboardEvent<HTMLOListElement>) {
+        // Only from a message itself, not from a button or link inside one.
+        const row = event.target as HTMLElement;
+        if (!row.matches("[data-message]")) return;
+        if (event.key === "Escape") {
+          // Dealt with: nothing further out should close on it.
+          event.preventDefault();
+          onEscape();
+          return;
+        }
+        if (event.key === "Enter" && row.dataset.sent !== undefined) {
+          event.preventDefault();
+          onEnter(row.dataset.message!);
+          return;
+        }
+        const rows = [
+          ...event.currentTarget.querySelectorAll<HTMLElement>(
+            "[data-message]",
+          ),
+        ];
+        const index = rows.indexOf(row);
+        const next =
+          event.key === "ArrowUp"
+            ? rows[index - 1]
+            : event.key === "ArrowDown"
+              ? rows[index + 1]
+              : event.key === "Home"
+                ? rows[0]
+                : event.key === "End"
+                  ? rows.at(-1)
+                  : undefined;
+        if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key))
+          return;
+        // Stops the keys from scrolling the list as well as moving.
+        event.preventDefault();
+        next?.focus();
+      },
+    },
+  };
 }
 
 // Press and hold, for touch screens, which have no hover. Scrolling,

@@ -42,11 +42,19 @@ These are the product and design choices I made where the spec left room for int
 
 <!-- How did you solve the "braided conversation" problem? What threading approach did you choose and why? -->
 
-**The problem I was solving:**
+**The problem I was solving:** Club chats braid. Someone asks whether the towpath is lit, three people answer, and meanwhile someone's selling shoes. Replies lose the message they were answering, and a newcomer can't tell which conversation is which.
 
-**My approach:** Threads branch off a message. A reply stores its parent (`parent_id`), and the database insists a reply is in its parent's channel. On wide screens a thread opens as a column beside the conversation; on phones it's its own screen. The channel finds out through a summary line on the parent message (a few repliers' faces, the reply count, when the last one came), which updates live; replies never appear in the channel itself, so a busy thread can't braid it again. A reply is unread only for the people in the thread: whoever wrote the parent, replied, or was mentioned. For them the summary goes bold with a "new" mark; everyone else just sees the count change. *(Decided at the start of stage 4.)*
+**My approach:** Threads branch off a message. Any message has "Reply in thread" (on the action bar, and in the press-and-hold sheet on touch screens). The thread shows the message at the top, then its replies and its own composer. On wide screens (1280px and up) it's a column beside the conversation; between 760px and 1279px it lies over the conversation's right edge; on phones it's a screen of its own. The open thread is part of the address (`?thread=<message id>`), so the back button or gesture closes it and a thread can be linked to.
 
-**Why I chose this approach:**
+The channel finds out through a summary line on the parent message: a few repliers' faces, the reply count, and when the last one came, updating live. Replies never appear in the channel itself, so a busy thread can't braid it again.
+
+A reply is unread only for the people in the thread: whoever wrote the parent, replied, or was mentioned. For them the summary goes bold with a "new" count, and the channel gets a small dot in the list (quieter than a message count, and separate from it). Everyone else just sees the reply count change. Opening the thread reads it, on every device.
+
+**Why I chose this approach:** A club channel is mostly short exchanges, with the occasional question that needs six answers. Threads keep those six answers together without asking anyone to name a topic first (too much ceremony for "who has the bibs?") and without quoting, which keeps the braid and only labels it. The summary line is the trade: the channel stays readable, and the thread stays one click from where it started, so the discussion everyone needed isn't buried. Notifying only the people in the thread follows from the same idea: a thread is a side conversation, and a side conversation shouldn't light up the channel for people who aren't in it.
+
+It doesn't solve the book club's spoiler problem on its own. A thread hides replies behind a click, which helps, but the parent message is still in the open. That needs its own answer (a spoiler channel per section is what the sample club does).
+
+*(Decided before stage 1 and at the start of stage 4; built in stage 4.)*
 
 **What I'd do differently:**
 

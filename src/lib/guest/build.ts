@@ -208,12 +208,10 @@ function toScriptEvent(
       },
     ];
 
-  // Typing inside a thread waits for threads (stage 4).
   if (
     e.type === "typing" &&
     e.userId &&
     e.channelId &&
-    !e.parentId &&
     visibleIds.has(e.channelId)
   )
     return [
@@ -222,6 +220,7 @@ function toScriptEvent(
         event: {
           type: "typing",
           channelId: e.channelId,
+          parentId: e.parentId ?? null,
           profileId: e.userId,
           seconds: e.seconds ?? 0,
         },

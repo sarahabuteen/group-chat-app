@@ -1,5 +1,6 @@
 import type { GuestData } from "@/lib/guest/types";
 import { withReaction } from "./reactions";
+import { summarizeThreads } from "./threads";
 import { PAGE_SIZE } from "./types";
 import type {
   Channel,
@@ -20,6 +21,8 @@ export function createGuestSource(): DataSource {
   let data: GuestData | null = null;
   const messages: Message[] = [];
   const lastReadAt: Record<string, string> = {};
+  // Threads the guest has read here, by parent message.
+  const threadReads: Record<string, string> = {};
   // The channels and DMs, with any DMs the guest has started here.
   let channels: Channel[] = [];
   let live: LiveHandlers | null = null;
@@ -41,6 +44,7 @@ export function createGuestSource(): DataSource {
             .at(-1) ?? null,
       })),
       unread: await loadUnread(),
+      threadReads: { ...threadReads },
     };
   }
 
@@ -51,6 +55,10 @@ export function createGuestSource(): DataSource {
     return Object.fromEntries(
       channels.map((channel): [string, Unread] => {
         const since = lastReadAt[channel.id];
+        const here = messages
+          .filter((m) => m.channelId === channel.id)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        const threads = [...summarizeThreads(here, me, threadReads).values()];
         const unread = messages.filter(
           (m) =>
             m.channelId === channel.id &&
@@ -64,6 +72,7 @@ export function createGuestSource(): DataSource {
             lastReadAt: since,
             count: unread.length,
             mentions: unread.filter((m) => m.body.includes(`<@${me}>`)).length,
+            threads: threads.filter((thread) => thread.unread > 0).length,
           },
         ];
       }),
@@ -152,6 +161,10 @@ export function createGuestSource(): DataSource {
 
     async markRead(channelId, at) {
       if (at > lastReadAt[channelId]) lastReadAt[channelId] = at;
+    },
+
+    async markThreadRead(parentId, at) {
+      if (at > (threadReads[parentId] ?? "")) threadReads[parentId] = at;
     },
 
     // Clubs and channels are real things in the database, which guests

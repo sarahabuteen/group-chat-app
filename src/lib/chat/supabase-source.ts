@@ -83,6 +83,7 @@ export function createSupabaseSource(): DataSource {
           lastReadAt: iso(row.last_read_at),
           count: row.unread,
           mentions: row.mentions,
+          threads: row.threads,
         },
       ]),
     );
@@ -188,6 +189,14 @@ export function createSupabaseSource(): DataSource {
             : null,
         })),
         unread,
+        threadReads: Object.fromEntries(
+          unwrap(
+            await supabase
+              .from("thread_reads")
+              .select("parent_id, last_read_at")
+              .eq("profile_id", mine.id),
+          ).map((row) => [row.parent_id, iso(row.last_read_at)]),
+        ),
       };
     },
 
@@ -235,6 +244,15 @@ export function createSupabaseSource(): DataSource {
       unwrap(
         await supabase.rpc("mark_read", {
           channel: channelId,
+          read_at: lastReadAt,
+        }),
+      );
+    },
+
+    async markThreadRead(parentId, lastReadAt) {
+      unwrap(
+        await supabase.rpc("mark_thread_read", {
+          parent: parentId,
           read_at: lastReadAt,
         }),
       );
@@ -543,6 +561,10 @@ export function createSupabaseSource(): DataSource {
                   live?.onEvent({
                     type: "typing",
                     channelId: channel.id,
+                    parentId:
+                      typeof payload.parentId === "string"
+                        ? payload.parentId
+                        : null,
                     profileId: payload.profileId,
                     seconds: payload.typing ? TYPING_SECONDS : 0,
                   });
@@ -568,6 +590,17 @@ export function createSupabaseSource(): DataSource {
                   live?.onEvent({
                     type: "read",
                     channelId: payload.channelId,
+                    lastReadAt: iso(payload.lastReadAt),
+                  });
+              })
+              .on("broadcast", { event: "thread-read" }, ({ payload }) => {
+                if (
+                  typeof payload?.parentId === "string" &&
+                  typeof payload?.lastReadAt === "string"
+                )
+                  live?.onEvent({
+                    type: "threadRead",
+                    parentId: payload.parentId,
                     lastReadAt: iso(payload.lastReadAt),
                   });
               }),
@@ -626,11 +659,11 @@ export function createSupabaseSource(): DataSource {
       };
     },
 
-    sendTyping(channelId, profileId, typing) {
+    sendTyping(channelId, profileId, typing, parentId) {
       void topics.get(channelId)?.send({
         type: "broadcast",
         event: "typing",
-        payload: { profileId, typing },
+        payload: { profileId, typing, parentId },
       });
     },
   };

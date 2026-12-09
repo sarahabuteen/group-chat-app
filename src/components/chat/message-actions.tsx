@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, SmilePlus } from "lucide-react";
+import { Check, Copy, MessageSquareReply, SmilePlus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { QUICK_EMOJI, emojiName } from "@/lib/chat/emoji";
 import type { Message, Profile, Reaction } from "@/lib/chat/types";
@@ -156,12 +156,15 @@ export function ActionBar({
   // somewhere to come back to.
   held,
   onPicker,
+  onReply,
 }: {
   message: Message;
   canReact: boolean;
   tabbable: boolean;
   held: boolean;
   onPicker(): void;
+  // Opens the message's thread. Left out inside a thread.
+  onReply?: () => void;
 }) {
   const myId = useChat((state) => state.me?.id);
   const toggleReaction = useChat((state) => state.toggleReaction);
@@ -210,6 +213,18 @@ export function ActionBar({
           </button>
         </>
       )}
+      {onReply && (
+        <button
+          type="button"
+          tabIndex={tabIndex}
+          aria-label="Reply in thread"
+          title="Reply in thread"
+          onClick={onReply}
+          className={barButton}
+        >
+          <MessageSquareReply size={18} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      )}
       <button
         type="button"
         tabIndex={tabIndex}
@@ -238,6 +253,7 @@ export function MessageSheet({
   message,
   view,
   canReact,
+  onReply,
   onView,
   onClose,
 }: {
@@ -245,6 +261,8 @@ export function MessageSheet({
   message: Message | null;
   view: Acting["view"];
   canReact: boolean;
+  // Opens a message's thread. Left out inside a thread.
+  onReply?: (message: Message) => void;
   onView(view: Acting["view"]): void;
   onClose(): void;
 }) {
@@ -262,6 +280,13 @@ export function MessageSheet({
           <Actions
             message={message}
             canReact={canReact}
+            onReply={
+              onReply &&
+              (() => {
+                onClose();
+                onReply(message);
+              })
+            }
             onPicker={() => onView("picker")}
             onClose={onClose}
           />
@@ -292,11 +317,13 @@ function Picker({ message, onClose }: { message: Message; onClose(): void }) {
 function Actions({
   message,
   canReact,
+  onReply,
   onPicker,
   onClose,
 }: {
   message: Message;
   canReact: boolean;
+  onReply?: () => void;
   onPicker(): void;
   onClose(): void;
 }) {
@@ -382,6 +409,22 @@ function Actions({
       )}
 
       <ul className="mt-3 border-t border-rule pt-1">
+        {onReply && (
+          <li>
+            <button
+              type="button"
+              onClick={onReply}
+              className="flex h-11 w-full items-center gap-3 rounded-md text-left text-base text-ink -outline-offset-2 outline-club-ink focus-visible:outline-2"
+            >
+              <MessageSquareReply
+                size={20}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              Reply in thread
+            </button>
+          </li>
+        )}
         <li>
           <button
             type="button"

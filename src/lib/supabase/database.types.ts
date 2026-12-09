@@ -318,6 +318,40 @@ export type Database = {
           },
         ]
       }
+      thread_reads: {
+        Row: {
+          last_read_at: string
+          parent_id: string
+          profile_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          last_read_at: string
+          parent_id: string
+          profile_id: string
+        }
+        Update: {
+          last_read_at?: string
+          parent_id?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "thread_reads_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "thread_reads_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -361,6 +395,10 @@ export type Database = {
       leave_channel: { Args: { channel: string }; Returns: undefined }
       leave_club: { Args: { club: string }; Returns: undefined }
       mark_read: { Args: { channel: string; read_at: string }; Returns: string }
+      mark_thread_read: {
+        Args: { parent: string; read_at: string }
+        Returns: string
+      }
       open_dm: { Args: { club: string; other: string }; Returns: string }
       unread_counts: {
         Args: Record<PropertyKey, never>
@@ -368,6 +406,7 @@ export type Database = {
           channel_id: string
           last_read_at: string
           mentions: number
+          threads: number
           unread: number
         }[]
       }

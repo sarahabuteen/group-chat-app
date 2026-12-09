@@ -99,7 +99,9 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
         {clubs.map((club) => {
           const current = club.id === currentId;
           const mine = channels.filter((c) => c.clubId === club.id);
-          const hasUnread = mine.some((c) => unread[c.id]?.count > 0);
+          const hasUnread = mine.some(
+            (c) => unread[c.id]?.count > 0 || unread[c.id]?.threads > 0,
+          );
           // A mention is the louder of the two: a count, not a dot.
           const mentions = mine.reduce(
             (sum, c) => sum + (unread[c.id]?.mentions ?? 0),
@@ -245,6 +247,8 @@ function ChannelList({
             const Icon = channel.isPrivate ? Lock : Hash;
             const count = unread[channel.id]?.count ?? 0;
             const mentions = unread[channel.id]?.mentions ?? 0;
+            // Threads this person is in, with replies they haven't read.
+            const threads = unread[channel.id]?.threads ?? 0;
             return (
               <li key={channel.id}>
                 <Link
@@ -253,7 +257,7 @@ function ChannelList({
                   className={`flex h-11 items-center gap-2 rounded-sm px-2 text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out focus-visible:outline-2 tablet:h-8 ${
                     current
                       ? "bg-club-active font-semibold text-on-club"
-                      : count > 0
+                      : count > 0 || threads > 0
                         ? "font-semibold text-on-club hover:bg-club-deep"
                         : "hover:bg-club-deep"
                   }`}
@@ -265,6 +269,17 @@ function ChannelList({
                   <span className="min-w-0 flex-1 truncate">
                     {channel.name}
                   </span>
+                  {threads > 0 && (
+                    // Quieter than a count: a dot, for replies in a
+                    // thread you're in.
+                    <>
+                      <span className="sr-only">, new thread replies</span>
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 rounded-full bg-on-club"
+                      />
+                    </>
+                  )}
                   {count > 0 && (
                     <>
                       <span className="sr-only">
@@ -377,7 +392,9 @@ function DmList({
     .map((channel) => ({
       channel,
       other: profiles[channel.memberIds.find((id) => id !== myId) ?? ""],
-      count: unread[channel.id]?.count ?? 0,
+      // In a DM a thread's replies can only be for you: count them in.
+      count:
+        (unread[channel.id]?.count ?? 0) + (unread[channel.id]?.threads ?? 0),
     }))
     .filter(
       ({ channel, other, count }) =>

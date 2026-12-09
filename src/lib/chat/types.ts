@@ -117,6 +117,9 @@ export type Unread = {
   count: number;
   // How many of those mention this person.
   mentions: number;
+  // How many of the channel's threads have replies this person hasn't
+  // read. Only threads they're in count (src/lib/chat/threads.ts).
+  threads: number;
 };
 
 export type Snapshot = {
@@ -126,6 +129,9 @@ export type Snapshot = {
   channels: Channel[];
   // By channel id, for the channels this person is in.
   unread: Record<string, Unread>;
+  // Where this person has read up to in each thread they've opened, by
+  // the id of the message it hangs from.
+  threadReads: Record<string, string>;
 };
 
 export type NewMessage = {
@@ -153,9 +159,17 @@ export type ChatEvent =
   | { type: "changed" }
   // This person read a channel up to here, on this device or another.
   | { type: "read"; channelId: string; lastReadAt: string }
+  // The same for a thread.
+  | { type: "threadRead"; parentId: string; lastReadAt: string }
   // Someone is typing, for this many seconds unless more arrives. Zero
-  // means they stopped.
-  | { type: "typing"; channelId: string; profileId: string; seconds: number };
+  // means they stopped. In a thread, parentId says which.
+  | {
+      type: "typing";
+      channelId: string;
+      parentId?: string | null;
+      profileId: string;
+      seconds: number;
+    };
 
 export type Presence = "online" | "away" | "offline";
 
@@ -205,6 +219,8 @@ export type DataSource = {
   loadUnread(): Promise<Record<string, Unread>>;
   // Records that this person has read a channel up to a moment.
   markRead(channelId: string, lastReadAt: string): Promise<void>;
+  // The same for a thread, by the message it hangs from.
+  markThreadRead(parentId: string, lastReadAt: string): Promise<void>;
   // Clubs. Each returns once the change is made; the store then loads
   // everything again. Guests can't do any of these.
   createClub(draft: ClubDraft): Promise<string>;
@@ -232,6 +248,12 @@ export type DataSource = {
   // stop them. Called again with a newer snapshot, it moves to that one,
   // keeping what's still wanted.
   connect(snapshot: Snapshot, handlers: LiveHandlers): () => void;
-  // Tells the others in a channel that this person is typing, or stopped.
-  sendTyping(channelId: string, profileId: string, typing: boolean): void;
+  // Tells the others in a channel that this person is typing, or stopped,
+  // in the channel itself or in one of its threads.
+  sendTyping(
+    channelId: string,
+    profileId: string,
+    typing: boolean,
+    parentId: string | null,
+  ): void;
 };

@@ -50,9 +50,12 @@ const matches = (name: string, query: string) => {
 
 export function Composer({
   channelId,
+  parentId = null,
   to,
 }: {
   channelId: string;
+  // The message whose thread this replies in, if it's a thread's composer.
+  parentId?: string | null;
   // Who the message goes to: "#routes", or a person's name.
   to: string;
 }) {
@@ -161,7 +164,7 @@ export function Composer({
   // the field is ready for the next one.
   function send() {
     if (empty) return;
-    void sendMessage(channelId, toBody(text.trim()));
+    void sendMessage(channelId, toBody(text.trim()), parentId);
     picked.current = [];
     setText("");
     setTrigger(null);
@@ -174,7 +177,9 @@ export function Composer({
         event.preventDefault();
         send();
       }}
-      className="relative px-4 pb-4 tablet:px-6 desktop:px-8"
+      className={`relative px-4 pb-4 ${
+        parentId ? "tablet:px-5" : "tablet:px-6 desktop:px-8"
+      }`}
     >
       {open && (
         <ul
@@ -236,17 +241,21 @@ export function Composer({
       <div className="flex items-end gap-2 rounded-lg border border-rule-control bg-ground p-1.5 transition-colors duration-(--motion) ease-out focus-within:border-club-ink">
         <textarea
           ref={field}
-          id={composerId(channelId)}
+          id={composerId(parentId ?? channelId)}
           value={text}
           onChange={(event) => {
             setText(event.target.value);
             track(event.target);
-            setTyping(channelId, event.target.value.trim().length > 0);
+            setTyping(
+              channelId,
+              event.target.value.trim().length > 0,
+              parentId,
+            );
           }}
           // The caret moved without typing: an arrow key, or a click.
           onSelect={(event) => track(event.currentTarget)}
           onBlur={() => {
-            setTyping(channelId, false);
+            setTyping(channelId, false, parentId);
             setTrigger(null);
           }}
           onKeyDown={(event) => {
@@ -282,11 +291,11 @@ export function Composer({
           }}
           rows={1}
           maxLength={MAX_LENGTH}
-          aria-label={`Message ${to}`}
+          aria-label={parentId ? `Reply to ${to}` : `Message ${to}`}
           aria-autocomplete="list"
           aria-controls={open ? listId : undefined}
           aria-activedescendant={open ? `${listId}-${current}` : undefined}
-          placeholder={`Message ${to}`}
+          placeholder={parentId ? "Reply in thread" : `Message ${to}`}
           // Grows with its content up to a limit, then scrolls.
           className="field-sizing-content max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-3 tablet:min-h-9 tablet:py-1.5"
         />

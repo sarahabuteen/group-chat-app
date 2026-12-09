@@ -54,7 +54,11 @@ export type ChatState = {
   reading: string | null;
   // Anyone missing is offline.
   presence: Record<string, Presence>;
-  // Per channel, who's typing and when that runs out (a timestamp).
+  // Where this person has read up to in each thread they've opened, by
+  // the id of the message it hangs from.
+  threadReads: Record<string, string>;
+  // Who's typing and when that runs out (a timestamp): by channel id for
+  // the channel itself, and by parent message id for a thread.
   typing: Record<string, Record<string, number>>;
 
   // Loads everything and starts the live events. Returns how to stop them.
@@ -88,7 +92,14 @@ export type ChatState = {
   setReading(channelId: string, reading: boolean): void;
   // Loads the page before the oldest message here, if there is one.
   loadOlder(channelId: string): Promise<void>;
-  sendMessage(channelId: string, body: string): Promise<void>;
+  // parentId makes it a reply in that message's thread.
+  sendMessage(
+    channelId: string,
+    body: string,
+    parentId?: string | null,
+  ): Promise<void>;
+  // Call while a thread is open and on screen: everything in it is read.
+  readThread(channelId: string, parentId: string): void;
   // For a message that failed to send: try it again, or drop it. A retry
   // keeps the message's client id, so it can only ever arrive once.
   retryMessage(channelId: string, clientId: string): Promise<void>;
@@ -101,7 +112,7 @@ export type ChatState = {
     emoji: string,
   ): Promise<void>;
   // Call as the person types; pass false when they stop or clear the field.
-  setTyping(channelId: string, typing: boolean): void;
+  setTyping(channelId: string, typing: boolean, parentId?: string | null): void;
   // The one way in for anything live: a real-time event, the guest script,
   // or the server's answer to your own send.
   applyEvent(event: ChatEvent): void;
@@ -184,7 +195,7 @@ export function createChatStore(source: DataSource) {
       set({
         unread: {
           ...state.unread,
-          [channelId]: { lastReadAt, count: 0, mentions: 0 },
+          [channelId]: { ...current, lastReadAt, count: 0, mentions: 0 },
         },
       });
       clearTimeout(readTimers.get(channelId));
@@ -208,6 +219,16 @@ export function createChatStore(source: DataSource) {
         unread[reading] = { ...unread[reading], count: 0, mentions: 0 };
       set({ unread });
       if (reading) markRead(reading);
+    }
+
+    // Several things can change the counts at once (a burst of replies):
+    // ask once they've settled.
+    let unreadTimer: ReturnType<typeof setTimeout> | undefined;
+    function refreshUnreadSoon() {
+      clearTimeout(unreadTimer);
+      unreadTimer = setTimeout(() => {
+        refreshUnread().catch(() => {});
+      }, CHANGE_DELAY);
     }
 
     // Fetches what a channel missed, from a little before its newest
@@ -285,6 +306,7 @@ export function createChatStore(source: DataSource) {
         clubs: snapshot.clubs,
         channels: snapshot.channels,
         unread: snapshot.unread,
+        threadReads: { ...snapshot.threadReads, ...get().threadReads },
       });
       // No disconnect first: the source moves to the new snapshot itself,
       // keeping the live topics that are still wanted.
@@ -335,6 +357,7 @@ export function createChatStore(source: DataSource) {
       entries: {},
       reading: null,
       presence: {},
+      threadReads: {},
       typing: {},
 
       start() {
@@ -482,7 +505,7 @@ export function createChatStore(source: DataSource) {
         }
       },
 
-      async sendMessage(channelId, body) {
+      async sendMessage(channelId, body, parentId = null) {
         const me = get().me;
         if (!me) return;
 
@@ -491,7 +514,7 @@ export function createChatStore(source: DataSource) {
           id: clientId,
           channelId,
           authorId: me.id,
-          parentId: null,
+          parentId,
           body,
           clientId,
           createdAt: new Date().toISOString(),
@@ -540,7 +563,22 @@ export function createChatStore(source: DataSource) {
         }));
       },
 
-      setTyping(channelId, typing) {
+      readThread(channelId, parentId) {
+        const newest = get().messages[channelId]?.findLast(
+          (m) => m.parentId === parentId && !m.status,
+        );
+        if (!newest || newest.createdAt <= (get().threadReads[parentId] ?? ""))
+          return;
+        set((state) => ({
+          threadReads: { ...state.threadReads, [parentId]: newest.createdAt },
+        }));
+        // If this fails, the next read or reload puts it right.
+        source
+          .markThreadRead(parentId, newest.createdAt)
+          .then(refreshUnreadSoon, () => {});
+      },
+
+      setTyping(channelId, typing, parentId = null) {
         const me = get().me;
         if (!me) return;
         const now = Date.now();
@@ -548,7 +586,7 @@ export function createChatStore(source: DataSource) {
         // Nothing to take back if nothing was sent.
         if (!typing && lastTypingSent === 0) return;
         lastTypingSent = typing ? now : 0;
-        source.sendTyping(channelId, me.id, typing);
+        source.sendTyping(channelId, me.id, typing, parentId);
       },
 
       applyEvent(event) {
@@ -624,12 +662,20 @@ export function createChatStore(source: DataSource) {
               // Their message landing is the end of their typing.
               typing: withoutTyping(
                 state.typing,
-                message.channelId,
+                message.parentId ?? message.channelId,
                 message.authorId,
               ),
             };
           });
           if (get().reading === message.channelId) markRead(message.channelId);
+          // Someone's reply may have made a thread unread: the source says
+          // whether this person is in it.
+          if (
+            message.parentId &&
+            !message.status &&
+            message.authorId !== get().me?.id
+          )
+            refreshUnreadSoon();
           return;
         }
 
@@ -679,6 +725,20 @@ export function createChatStore(source: DataSource) {
           return;
         }
 
+        // A thread read on another device (or the echo of a read here).
+        if (event.type === "threadRead") {
+          if (event.lastReadAt > (get().threadReads[event.parentId] ?? "")) {
+            set((state) => ({
+              threadReads: {
+                ...state.threadReads,
+                [event.parentId]: event.lastReadAt,
+              },
+            }));
+            refreshUnreadSoon();
+          }
+          return;
+        }
+
         if (event.type === "presence") {
           set((state) => ({
             presence: { ...state.presence, [event.profileId]: event.presence },
@@ -686,8 +746,10 @@ export function createChatStore(source: DataSource) {
           return;
         }
 
-        // Typing. Your own never shows.
-        const { channelId, profileId, seconds } = event;
+        // Typing. Your own never shows. A thread's typing is kept under its
+        // parent message, the channel's under the channel.
+        const { profileId, seconds } = event;
+        const channelId = event.parentId ?? event.channelId;
         if (profileId === get().me?.id) return;
         const key = `${channelId}:${profileId}`;
         clearTimeout(typingTimers.get(key));
