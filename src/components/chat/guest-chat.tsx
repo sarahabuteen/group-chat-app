@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { createGuestSource } from "@/lib/chat/guest-source";
 import { ChatProvider, useChat } from "./chat-provider";
+import { PresenceWatch } from "./presence";
 import { QuickSwitcher } from "./quick-switcher";
 
 // The guest's app: the same chat, reading from the sample data in this tab.
@@ -24,6 +25,7 @@ function Gate({ children }: { children: ReactNode }) {
       <>
         {children}
         <QuickSwitcher />
+        <PresenceWatch />
       </>
     );
 

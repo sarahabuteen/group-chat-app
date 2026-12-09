@@ -1,8 +1,11 @@
 import type { GuestData } from "@/lib/guest/types";
+import { withReaction } from "./reactions";
+import { summarizeThreads } from "./threads";
 import { PAGE_SIZE } from "./types";
 import type {
   Channel,
   DataSource,
+  Meetup,
   LiveHandlers,
   Message,
   Snapshot,
@@ -19,10 +22,27 @@ export function createGuestSource(): DataSource {
   let data: GuestData | null = null;
   const messages: Message[] = [];
   const lastReadAt: Record<string, string> = {};
+  // Threads the guest has read here, by parent message.
+  const threadReads: Record<string, string> = {};
   // The channels and DMs, with any DMs the guest has started here.
   let channels: Channel[] = [];
   let live: LiveHandlers | null = null;
   let stop: (() => void) | null = null;
+  // Each channel's meet-up, with whatever the guest has planned or changed.
+  let meetups: Meetup[] = [];
+
+  function rsvp(meetupId: string, profileId: string, going: boolean) {
+    meetups = meetups.map((m) =>
+      m.id !== meetupId || m.goingIds.includes(profileId) === going
+        ? m
+        : {
+            ...m,
+            goingIds: going
+              ? [...m.goingIds, profileId]
+              : m.goingIds.filter((id) => id !== profileId),
+          },
+    );
+  }
 
   async function snapshot(loaded: GuestData): Promise<Snapshot> {
     return {
@@ -39,7 +59,9 @@ export function createGuestSource(): DataSource {
             .sort()
             .at(-1) ?? null,
       })),
+      meetups,
       unread: await loadUnread(),
+      threadReads: { ...threadReads },
     };
   }
 
@@ -50,6 +72,10 @@ export function createGuestSource(): DataSource {
     return Object.fromEntries(
       channels.map((channel): [string, Unread] => {
         const since = lastReadAt[channel.id];
+        const here = messages
+          .filter((m) => m.channelId === channel.id)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        const threads = [...summarizeThreads(here, me, threadReads).values()];
         const unread = messages.filter(
           (m) =>
             m.channelId === channel.id &&
@@ -63,10 +89,30 @@ export function createGuestSource(): DataSource {
             lastReadAt: since,
             count: unread.length,
             mentions: unread.filter((m) => m.body.includes(`<@${me}>`)).length,
+            threads: threads.filter((thread) => thread.unread > 0).length,
           },
         ];
       }),
     );
+  }
+
+  function react(
+    messageId: string,
+    emoji: string,
+    profileId: string,
+    on: boolean,
+  ) {
+    const index = messages.findIndex((m) => m.id === messageId);
+    if (index >= 0)
+      messages[index] = {
+        ...messages[index],
+        reactions: withReaction(
+          messages[index].reactions,
+          emoji,
+          profileId,
+          on,
+        ),
+      };
   }
 
   return {
@@ -100,6 +146,14 @@ export function createGuestSource(): DataSource {
           : arrived;
 
       channels = loaded.channels;
+      // The sample clubs meet wherever the guest is: their meet-ups keep
+      // their distance from now, and read in the guest's own time zone.
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      meetups = loaded.meetups.map((m) => ({
+        ...m,
+        startsAt: moved(m.startsAt),
+        timeZone,
+      }));
       return snapshot(loaded);
     },
 
@@ -132,6 +186,42 @@ export function createGuestSource(): DataSource {
 
     async markRead(channelId, at) {
       if (at > lastReadAt[channelId]) lastReadAt[channelId] = at;
+    },
+
+    // A guest's meet-ups live in this tab, like everything else they do.
+    async planMeetup(channelId, draft) {
+      if (!data) return;
+      meetups = [
+        ...meetups.filter((m) => m.channelId !== channelId),
+        {
+          ...draft,
+          id: crypto.randomUUID(),
+          channelId,
+          organizerId: data.me.id,
+          goingIds: [data.me.id],
+          canceledReason: null,
+        },
+      ];
+    },
+
+    async updateMeetup(meetupId, draft) {
+      meetups = meetups.map((m) =>
+        m.id === meetupId ? { ...m, ...draft } : m,
+      );
+    },
+
+    async cancelMeetup(meetupId, reason) {
+      meetups = meetups.map((m) =>
+        m.id === meetupId ? { ...m, canceledReason: reason } : m,
+      );
+    },
+
+    async setRsvp({ id }, going, profileId) {
+      rsvp(id, profileId, going);
+    },
+
+    async markThreadRead(parentId, at) {
+      if (at > (threadReads[parentId] ?? "")) threadReads[parentId] = at;
     },
 
     // Clubs and channels are real things in the database, which guests
@@ -182,9 +272,21 @@ export function createGuestSource(): DataSource {
         clientId,
         createdAt: new Date().toISOString(),
         editedAt: null,
+        reactions: [],
       };
       messages.push(message);
       return message;
+    },
+
+    async loadReactions() {
+      // Nothing is ever missed: the script plays in this tab.
+      return Object.fromEntries(messages.map((m) => [m.id, m.reactions]));
+    },
+
+    // Kept here like a guest's messages, so it survives a reload of the
+    // lists (though not of the page).
+    async setReaction({ messageId, emoji, on }, profileId) {
+      react(messageId, emoji, profileId, on);
     },
 
     // Who's around, then the script: each event enters the store the way a
@@ -197,10 +299,19 @@ export function createGuestSource(): DataSource {
 
       for (const [profileId, presence] of Object.entries(data.presence))
         live.onEvent({ type: "presence", profileId, presence });
+      live.onEvent({
+        type: "presence",
+        profileId: data.me.id,
+        presence: "online",
+      });
       live.onConnection("connected");
 
       const timers = data.script.map(({ at, event }) =>
         setTimeout(() => {
+          if (event.type === "reaction")
+            react(event.messageId, event.emoji, event.profileId, event.on);
+          if (event.type === "rsvp")
+            rsvp(event.meetupId, event.profileId, event.going);
           if (event.type !== "message") return live?.onEvent(event);
           const message = {
             ...event.message,
@@ -220,6 +331,16 @@ export function createGuestSource(): DataSource {
     },
 
     // There's nobody to tell.
+    // Nobody else sees a guest, but they see themselves.
+    setAway(away) {
+      if (data)
+        live?.onEvent({
+          type: "presence",
+          profileId: data.me.id,
+          presence: away ? "away" : "online",
+        });
+    },
+
     sendTyping() {},
   };
 }

@@ -2,10 +2,31 @@
 
 import { Lock } from "lucide-react";
 import Link from "next/link";
+import type { Channel, Profile } from "@/lib/chat/types";
 import { useBasePath, useChat } from "./chat-provider";
 
 // Mentions are stored as tokens: <@profile id> and <#channel id>.
 const TOKEN = /(<[@#][0-9a-zA-Z_-]+>)/;
+
+// A message as plain text, for copying and quoting: mentions by name,
+// and nothing of a channel this person can't see.
+export function plainBody(
+  body: string,
+  profiles: Record<string, Profile>,
+  channels: Channel[],
+) {
+  return body
+    .split(TOKEN)
+    .map((part) => {
+      if (!TOKEN.test(part)) return part;
+      const id = part.slice(2, -1);
+      if (part[1] === "@")
+        return `@${profiles[id]?.displayName ?? "former member"}`;
+      const channel = channels.find((c) => c.id === id);
+      return channel && !channel.isDm ? `#${channel.name}` : "private channel";
+    })
+    .join("");
+}
 
 export function MessageBody({
   body,

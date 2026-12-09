@@ -1,5 +1,6 @@
 "use client";
 
+import { meetupWhen } from "@/lib/chat/meetup-time";
 import { Hash, Lock, LogOut, Plus, Search, Settings } from "lucide-react";
 import Link from "next/link";
 import {
@@ -10,11 +11,13 @@ import {
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { UsualsMark } from "@/components/usuals-mark";
-import type { Club, Presence } from "@/lib/chat/types";
+import type { Club } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
 import { useBasePath, useChat, useIsGuest } from "./chat-provider";
 import { Crest } from "./crest";
+import { PresenceMark } from "./presence";
 import { openQuickSwitcher } from "./quick-switcher";
+import { useNow } from "./use-now";
 
 // A club's two stored colors; tokens.css derives the rest inside [data-club].
 const clubColors = (club: Club) =>
@@ -82,6 +85,8 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
   const clubs = useChat((state) => state.clubs);
   const channels = useChat((state) => state.channels);
   const unread = useChat((state) => state.unread);
+  const meetups = useChat((state) => state.meetups);
+  const now = useNow(60_000);
   const basePath = useBasePath();
   const guest = useIsGuest();
 
@@ -99,14 +104,27 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
         {clubs.map((club) => {
           const current = club.id === currentId;
           const mine = channels.filter((c) => c.clubId === club.id);
-          const hasUnread = mine.some((c) => unread[c.id]?.count > 0);
+          const hasUnread = mine.some(
+            (c) => unread[c.id]?.count > 0 || unread[c.id]?.threads > 0,
+          );
           // A mention is the louder of the two: a count, not a dot.
           const mentions = mine.reduce(
             (sum, c) => sum + (unread[c.id]?.mentions ?? 0),
             0,
           );
+          // The club's next meet-up, from the channels this person can see.
+          const next = mine
+            .map((c) => meetups[c.id])
+            .filter(
+              (m) => m && !m.canceledReason && Date.parse(m.startsAt) > now,
+            )
+            .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
+          const when = next && meetupWhen(next.startsAt, next.timeZone, now);
           return (
-            <li key={club.id} className="relative flex">
+            <li
+              key={club.id}
+              className="relative flex flex-col items-center gap-1"
+            >
               {current && (
                 <span
                   aria-hidden="true"
@@ -115,13 +133,13 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
               )}
               <Link
                 href={`${basePath}/${club.id}`}
-                aria-label={
+                aria-label={`${
                   mentions > 0
                     ? `${club.name}, ${mentions} ${mentions === 1 ? "mention" : "mentions"}`
                     : hasUnread
                       ? `${club.name}, unread messages`
                       : club.name
-                }
+                }${when ? `. Next meet-up: ${when.spoken}` : ""}`}
                 aria-current={current ? "true" : undefined}
                 data-club={club.colors.pair}
                 style={clubColors(club)}
@@ -129,6 +147,18 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
               >
                 <Crest crest={club.crest} size={22} />
               </Link>
+              {/* "TONIGHT 19:00" on the day, "FRI 13 NOV" before it. */}
+              {when && (
+                <span
+                  aria-hidden="true"
+                  className="w-14 text-center font-display text-display-2xs text-shell-text uppercase"
+                >
+                  {when.day}{" "}
+                  <span className="whitespace-nowrap">
+                    {when.state === "today" ? when.time : when.date}
+                  </span>
+                </span>
+              )}
               {mentions > 0 ? (
                 <span
                   aria-hidden="true"
@@ -172,6 +202,9 @@ function ChannelList({
 }) {
   const basePath = useBasePath();
   const me = useChat((state) => state.me);
+  const myPresence = useChat(
+    (state) => state.presence[state.me?.id ?? ""] ?? "offline",
+  );
   const guest = useIsGuest();
   const allChannels = useChat((state) => state.channels);
   const unread = useChat((state) => state.unread);
@@ -245,6 +278,8 @@ function ChannelList({
             const Icon = channel.isPrivate ? Lock : Hash;
             const count = unread[channel.id]?.count ?? 0;
             const mentions = unread[channel.id]?.mentions ?? 0;
+            // Threads this person is in, with replies they haven't read.
+            const threads = unread[channel.id]?.threads ?? 0;
             return (
               <li key={channel.id}>
                 <Link
@@ -253,7 +288,7 @@ function ChannelList({
                   className={`flex h-11 items-center gap-2 rounded-sm px-2 text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out focus-visible:outline-2 tablet:h-8 ${
                     current
                       ? "bg-club-active font-semibold text-on-club"
-                      : count > 0
+                      : count > 0 || threads > 0
                         ? "font-semibold text-on-club hover:bg-club-deep"
                         : "hover:bg-club-deep"
                   }`}
@@ -265,6 +300,17 @@ function ChannelList({
                   <span className="min-w-0 flex-1 truncate">
                     {channel.name}
                   </span>
+                  {threads > 0 && (
+                    // Quieter than a count: a dot, for replies in a
+                    // thread you're in.
+                    <>
+                      <span className="sr-only">, new thread replies</span>
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 rounded-full bg-on-club"
+                      />
+                    </>
+                  )}
                   {count > 0 && (
                     <>
                       <span className="sr-only">
@@ -311,7 +357,16 @@ function ChannelList({
 
       {me && (
         <footer className="flex items-center gap-3 border-t border-club-active px-4 py-3">
-          <Avatar seed={me.avatarSeed} url={me.avatarUrl} className="h-8 w-8" />
+          {/* How you look to everyone else right now. */}
+          <span className="relative shrink-0" data-presence={myPresence}>
+            <Avatar
+              seed={me.avatarSeed}
+              url={me.avatarUrl}
+              className="h-8 w-8"
+            />
+            <PresenceMark presence={myPresence} />
+            <span className="sr-only">You&apos;re {myPresence}.</span>
+          </span>
           {guest ? (
             <>
               {/* Always on screen: this is a guest view, and it isn't kept. */}
@@ -377,7 +432,9 @@ function DmList({
     .map((channel) => ({
       channel,
       other: profiles[channel.memberIds.find((id) => id !== myId) ?? ""],
-      count: unread[channel.id]?.count ?? 0,
+      // In a DM a thread's replies can only be for you: count them in.
+      count:
+        (unread[channel.id]?.count ?? 0) + (unread[channel.id]?.threads ?? 0),
     }))
     .filter(
       ({ channel, other, count }) =>
@@ -544,21 +601,5 @@ function MemberList({ club }: { club: Club }) {
         })}
       </ul>
     </>
-  );
-}
-
-// A filled dot for online, a ring for away, nothing for offline, each edged
-// in the color behind it.
-function PresenceMark({ presence }: { presence: Presence }) {
-  if (presence === "offline") return null;
-  return (
-    <span
-      aria-hidden="true"
-      className={`absolute -right-1 -bottom-1 h-2.5 w-2.5 rounded-full ring-2 ring-club ${
-        presence === "online"
-          ? "bg-presence"
-          : "border-2 border-presence bg-club"
-      }`}
-    />
   );
 }

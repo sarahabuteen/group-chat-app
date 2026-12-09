@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/client";
 import type { Tables } from "@/lib/supabase/database.types";
+import { groupReactions } from "./reactions";
 import { TYPING_SECONDS } from "./store";
 import { PAGE_SIZE } from "./types";
 import type {
@@ -8,7 +9,9 @@ import type {
   Connection,
   DataSource,
   LiveHandlers,
+  Meetup,
   Message,
+  Presence,
   Profile,
   Unread,
 } from "./types";
@@ -25,7 +28,17 @@ const iso = (value: string) => new Date(value).toISOString();
 
 const AVATARS = "avatars";
 
-const toMessage = (row: Tables<"messages">): Message => ({
+// A message with its reactions, in one query.
+const WITH_REACTIONS = "*, reactions(profile_id, emoji, created_at)";
+type ReactionRow = Pick<
+  Tables<"reactions">,
+  "profile_id" | "emoji" | "created_at"
+>;
+
+// A message new enough to arrive live has no reactions yet.
+const toMessage = (
+  row: Tables<"messages"> & { reactions?: ReactionRow[] },
+): Message => ({
   id: row.id,
   channelId: row.channel_id,
   authorId: row.author_id,
@@ -34,6 +47,7 @@ const toMessage = (row: Tables<"messages">): Message => ({
   clientId: row.client_id,
   createdAt: iso(row.created_at),
   editedAt: row.edited_at ? iso(row.edited_at) : null,
+  reactions: groupReactions(row.reactions ?? []),
 });
 
 function unwrap<T>(result: { data: T | null; error: unknown }): T {
@@ -44,6 +58,10 @@ function unwrap<T>(result: { data: T | null; error: unknown }): T {
 
 // The members' source. Every read and write goes through row-level
 // security, so it only ever returns what this person is allowed to see.
+// How long someone can be out of sight before they're called offline: long
+// enough for a dropped connection to come back.
+const OFFLINE_GRACE = 30_000;
+
 export function createSupabaseSource(): DataSource {
   const supabase = createClient();
 
@@ -71,6 +89,7 @@ export function createSupabaseSource(): DataSource {
           lastReadAt: iso(row.last_read_at),
           count: row.unread,
           mentions: row.mentions,
+          threads: row.threads,
         },
       ]),
     );
@@ -81,8 +100,12 @@ export function createSupabaseSource(): DataSource {
   type Topic = ReturnType<typeof supabase.channel>;
   const topics = new Map<string, Topic>();
   const joined = new Map<string, boolean>();
-  // Who each club's topic last said was online.
-  const online = new Map<string, Set<string>>();
+  // Who each club's topic last said was around, and how.
+  const online = new Map<string, Map<string, Presence>>();
+  // People who've dropped out of sight, on their way to offline.
+  const leaving = new Map<string, ReturnType<typeof setTimeout>>();
+  // Whether this person has gone quiet: sent with their presence.
+  let away = false;
   let live: LiveHandlers | null = null;
   let closed = true;
   let listening = false;
@@ -102,8 +125,36 @@ export function createSupabaseSource(): DataSource {
           : "connecting";
     live?.onConnection(connection);
   };
+  // Passes on someone's presence. Offline waits out a grace period first,
+  // so a reconnect (theirs or ours) doesn't flash anyone offline; being
+  // seen again in that time calls it off.
+  const report = (profileId: string, presence: Presence) => {
+    clearTimeout(leaving.get(profileId));
+    leaving.delete(profileId);
+    if (presence !== "offline") {
+      live?.onEvent({ type: "presence", profileId, presence });
+      return;
+    }
+    leaving.set(
+      profileId,
+      setTimeout(() => {
+        leaving.delete(profileId);
+        // Still around in another club.
+        for (const seen of online.values()) if (seen.has(profileId)) return;
+        live?.onEvent({ type: "presence", profileId, presence: "offline" });
+      }, OFFLINE_GRACE),
+    );
+  };
+  // A topic we can't hear any more: everyone on it is unknown, and offline
+  // unless they're heard from again in time.
+  const lost = (seen: Map<string, Presence> | undefined) => {
+    if (!seen) return;
+    const ids = [...seen.keys()];
+    seen.clear();
+    for (const id of ids) report(id, "offline");
+  };
   const wentOffline = () => {
-    online.forEach((seen) => seen.clear());
+    online.forEach(lost);
     publish();
   };
 
@@ -175,14 +226,46 @@ export function createSupabaseSource(): DataSource {
             ? iso(channel.last_message_at)
             : null,
         })),
+        // The newest meet-up in each channel is the one it shows.
+        meetups: [
+          ...new Map(
+            unwrap(
+              await supabase
+                .from("meetups")
+                .select("*, meetup_rsvps(profile_id, created_at)")
+                .order("created_at"),
+            ).map((row) => [row.channel_id, row]),
+          ).values(),
+        ].map((row): Meetup => ({
+          id: row.id,
+          channelId: row.channel_id,
+          title: row.title,
+          place: row.place,
+          measure: row.measure,
+          startsAt: iso(row.starts_at),
+          timeZone: row.time_zone,
+          organizerId: row.organizer_id,
+          goingIds: [...row.meetup_rsvps]
+            .sort((a, b) => a.created_at.localeCompare(b.created_at))
+            .map((rsvp) => rsvp.profile_id),
+          canceledReason: row.canceled_reason,
+        })),
         unread,
+        threadReads: Object.fromEntries(
+          unwrap(
+            await supabase
+              .from("thread_reads")
+              .select("parent_id, last_read_at")
+              .eq("profile_id", mine.id),
+          ).map((row) => [row.parent_id, iso(row.last_read_at)]),
+        ),
       };
     },
 
     async loadMessages(channelId, before) {
       let query = supabase
         .from("messages")
-        .select("*")
+        .select(WITH_REACTIONS)
         .eq("channel_id", channelId);
       // Strictly older than the cursor: an earlier time, or the same time
       // and a smaller id.
@@ -207,7 +290,7 @@ export function createSupabaseSource(): DataSource {
       const rows = unwrap(
         await supabase
           .from("messages")
-          .select("*")
+          .select(WITH_REACTIONS)
           .eq("channel_id", channelId)
           .gte("created_at", since)
           .order("created_at")
@@ -223,6 +306,59 @@ export function createSupabaseSource(): DataSource {
       unwrap(
         await supabase.rpc("mark_read", {
           channel: channelId,
+          read_at: lastReadAt,
+        }),
+      );
+    },
+
+    async planMeetup(channelId, draft) {
+      unwrap(
+        await supabase.rpc("plan_meetup", {
+          channel: channelId,
+          title: draft.title,
+          place: draft.place,
+          measure: draft.measure,
+          starts_at: draft.startsAt,
+          time_zone: draft.timeZone,
+        }),
+      );
+    },
+
+    async updateMeetup(meetupId, draft) {
+      const { error } = await supabase.rpc("update_meetup", {
+        meetup: meetupId,
+        title: draft.title,
+        place: draft.place,
+        measure: draft.measure,
+        starts_at: draft.startsAt,
+        time_zone: draft.timeZone,
+      });
+      if (error) throw error;
+    },
+
+    async cancelMeetup(meetupId, reason) {
+      const { error } = await supabase.rpc("cancel_meetup", {
+        meetup: meetupId,
+        reason,
+      });
+      if (error) throw error;
+    },
+
+    async setRsvp({ id, channelId }, going, profileId) {
+      const rsvps = supabase.from("meetup_rsvps");
+      const { error } = going
+        ? await rsvps.upsert(
+            { meetup_id: id, channel_id: channelId, profile_id: profileId },
+            { ignoreDuplicates: true },
+          )
+        : await rsvps.delete().eq("meetup_id", id).eq("profile_id", profileId);
+      if (error) throw error;
+    },
+
+    async markThreadRead(parentId, lastReadAt) {
+      unwrap(
+        await supabase.rpc("mark_thread_read", {
+          parent: parentId,
           read_at: lastReadAt,
         }),
       );
@@ -380,6 +516,40 @@ export function createSupabaseSource(): DataSource {
       );
     },
 
+    async loadReactions(channelId, since) {
+      // Only the messages that have any.
+      const rows = unwrap(
+        await supabase
+          .from("messages")
+          .select("id, reactions!inner(profile_id, emoji, created_at)")
+          .eq("channel_id", channelId)
+          .gte("created_at", since),
+      );
+      return Object.fromEntries(
+        rows.map((row) => [row.id, groupReactions(row.reactions)]),
+      );
+    },
+
+    async setReaction({ channelId, messageId, emoji, on }, profileId) {
+      const reactions = supabase.from("reactions");
+      const { error } = on
+        ? await reactions.upsert(
+            {
+              channel_id: channelId,
+              message_id: messageId,
+              profile_id: profileId,
+              emoji,
+            },
+            { ignoreDuplicates: true },
+          )
+        : await reactions
+            .delete()
+            .eq("message_id", messageId)
+            .eq("profile_id", profileId)
+            .eq("emoji", emoji);
+      if (error) throw error;
+    },
+
     async sendMessage({ channelId, body, clientId, parentId }, authorId) {
       const { data, error } = await supabase
         .from("messages")
@@ -400,7 +570,7 @@ export function createSupabaseSource(): DataSource {
           unwrap(
             await supabase
               .from("messages")
-              .select("*")
+              .select(WITH_REACTIONS)
               .eq("author_id", authorId)
               .eq("client_id", clientId)
               .single(),
@@ -458,9 +628,8 @@ export function createSupabaseSource(): DataSource {
             // joining for the first time is only "connecting".
             dropped = status !== "SUBSCRIBED";
             if (status === "SUBSCRIBED") onJoined?.();
-            // The store forgets presence when the connection drops, so
-            // the next sync has to report everyone again.
-            else online.get(key)?.clear();
+            // Whoever's still there is reported again by the next sync.
+            else lost(online.get(key));
             publish();
           });
         };
@@ -478,6 +647,27 @@ export function createSupabaseSource(): DataSource {
                     message: toMessage(payload.record),
                   });
               })
+              .on("broadcast", { event: "rsvp" }, ({ payload }) => {
+                if (typeof payload?.meetup_id === "string")
+                  live?.onEvent({
+                    type: "rsvp",
+                    meetupId: payload.meetup_id,
+                    profileId: payload.profile_id,
+                    going: payload.going === true,
+                  });
+              })
+              // Sent by the database, so it can be believed.
+              .on("broadcast", { event: "reaction" }, ({ payload }) => {
+                if (typeof payload?.message_id === "string")
+                  live?.onEvent({
+                    type: "reaction",
+                    channelId: channel.id,
+                    messageId: payload.message_id,
+                    emoji: payload.emoji,
+                    profileId: payload.profile_id,
+                    on: payload.on === true,
+                  });
+              })
               // The sender names themself here, so treat it as a hint,
               // never as proof of who's there.
               .on("broadcast", { event: "typing" }, ({ payload }) => {
@@ -485,6 +675,10 @@ export function createSupabaseSource(): DataSource {
                   live?.onEvent({
                     type: "typing",
                     channelId: channel.id,
+                    parentId:
+                      typeof payload.parentId === "string"
+                        ? payload.parentId
+                        : null,
                     profileId: payload.profileId,
                     seconds: payload.typing ? TYPING_SECONDS : 0,
                   });
@@ -512,13 +706,24 @@ export function createSupabaseSource(): DataSource {
                     channelId: payload.channelId,
                     lastReadAt: iso(payload.lastReadAt),
                   });
+              })
+              .on("broadcast", { event: "thread-read" }, ({ payload }) => {
+                if (
+                  typeof payload?.parentId === "string" &&
+                  typeof payload?.lastReadAt === "string"
+                )
+                  live?.onEvent({
+                    type: "threadRead",
+                    parentId: payload.parentId,
+                    lastReadAt: iso(payload.lastReadAt),
+                  });
               }),
           );
 
         for (const club of snapshot.clubs) {
           const key = `club:${club.id}`;
           if (topics.has(key)) continue;
-          const seen = new Set<string>();
+          const seen = new Map<string, Presence>();
           online.set(key, seen);
           const topic = supabase
             .channel(key, {
@@ -528,25 +733,26 @@ export function createSupabaseSource(): DataSource {
               live?.onEvent({ type: "changed" }),
             )
             .on("presence", { event: "sync" }, () => {
-              const now = new Set(Object.keys(topic.presenceState()));
-              for (const id of now)
-                if (!seen.has(id))
-                  live?.onEvent({
-                    type: "presence",
-                    profileId: id,
-                    presence: "online",
-                  });
-              for (const id of seen)
-                if (!now.has(id))
-                  live?.onEvent({
-                    type: "presence",
-                    profileId: id,
-                    presence: "offline",
-                  });
-              seen.clear();
-              now.forEach((id) => seen.add(id));
+              // Someone is online if any of their tabs is in use, and
+              // away if every one has gone quiet.
+              const now = new Map<string, Presence>();
+              for (const [id, tabs] of Object.entries(
+                topic.presenceState<{ away?: boolean }>(),
+              ))
+                now.set(
+                  id,
+                  tabs.some((tab) => tab.away !== true) ? "online" : "away",
+                );
+              for (const [id, presence] of now)
+                if (seen.get(id) !== presence) report(id, presence);
+              for (const id of [...seen.keys()])
+                if (!now.has(id)) {
+                  seen.delete(id);
+                  report(id, "offline");
+                }
+              now.forEach((presence, id) => seen.set(id, presence));
             });
-          join(key, topic, () => void topic.track({}));
+          join(key, topic, () => void topic.track({ away }));
         }
 
         publish();
@@ -565,14 +771,23 @@ export function createSupabaseSource(): DataSource {
         topics.clear();
         joined.clear();
         online.clear();
+        leaving.forEach(clearTimeout);
+        leaving.clear();
       };
     },
 
-    sendTyping(channelId, profileId, typing) {
+    setAway(next) {
+      if (away === next) return;
+      away = next;
+      for (const key of online.keys())
+        if (joined.get(key)) void topics.get(key)?.track({ away });
+    },
+
+    sendTyping(channelId, profileId, typing, parentId) {
       void topics.get(channelId)?.send({
         type: "broadcast",
         event: "typing",
-        payload: { profileId, typing },
+        payload: { profileId, typing, parentId },
       });
     },
   };

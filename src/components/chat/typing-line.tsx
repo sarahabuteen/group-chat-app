@@ -13,8 +13,16 @@ function sentence(names: string[]) {
 // A fixed line between the conversation and the composer, so it never moves
 // the messages. Not announced: typing comes and goes too often for a screen
 // reader (guidance/accessibility.md).
-export function TypingLine({ channelId }: { channelId: string }) {
-  const typing = useChat((state) => state.typing[channelId]);
+export function TypingLine({
+  // A channel's id, or a thread's parent message id.
+  place,
+  // In a thread's narrower column.
+  dense = false,
+}: {
+  place: string;
+  dense?: boolean;
+}) {
+  const typing = useChat((state) => state.typing[place]);
   const profiles = useChat((state) => state.profiles);
   const names = Object.keys(typing ?? {}).map(
     // First names are enough here, and keep the line short.
@@ -22,7 +30,11 @@ export function TypingLine({ channelId }: { channelId: string }) {
   );
 
   return (
-    <p className="flex h-6 shrink-0 items-center gap-2 px-4 text-xs text-ink-2 tablet:px-6 desktop:px-8">
+    <p
+      className={`flex h-6 shrink-0 items-center gap-2 px-4 text-xs text-ink-2 ${
+        dense ? "tablet:px-5" : "tablet:px-6 desktop:px-8"
+      }`}
+    >
       {names.length > 0 && (
         <>
           <span

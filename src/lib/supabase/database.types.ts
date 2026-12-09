@@ -194,6 +194,98 @@ export type Database = {
           },
         ]
       }
+      meetup_rsvps: {
+        Row: {
+          channel_id: string
+          created_at: string
+          meetup_id: string
+          profile_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          channel_id: string
+          created_at?: string
+          meetup_id: string
+          profile_id: string
+        }
+        Update: {
+          channel_id?: string
+          created_at?: string
+          meetup_id?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meetup_rsvps_meetup_id_channel_id_fkey"
+            columns: ["meetup_id", "channel_id"]
+            isOneToOne: false
+            referencedRelation: "meetups"
+            referencedColumns: ["id", "channel_id"]
+          },
+          {
+            foreignKeyName: "meetup_rsvps_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      meetups: {
+        Row: {
+          canceled_reason: string | null
+          channel_id: string
+          created_at: string
+          id: string
+          measure: string
+          organizer_id: string | null
+          place: string
+          starts_at: string
+          time_zone: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          canceled_reason?: string | null
+          channel_id: string
+          created_at?: string
+          id?: string
+          measure: string
+          organizer_id?: string | null
+          place: string
+          starts_at: string
+          time_zone: string
+          title: string
+        }
+        Update: {
+          canceled_reason?: string | null
+          channel_id?: string
+          created_at?: string
+          id?: string
+          measure?: string
+          organizer_id?: string | null
+          place?: string
+          starts_at?: string
+          time_zone?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meetups_channel_id_fkey"
+            columns: ["channel_id"]
+            isOneToOne: false
+            referencedRelation: "channels"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meetups_organizer_id_fkey"
+            columns: ["organizer_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       messages: {
         Row: {
           author_id: string
@@ -278,6 +370,80 @@ export type Database = {
         }
         Relationships: []
       }
+      reactions: {
+        Row: {
+          channel_id: string
+          created_at: string
+          emoji: string
+          message_id: string
+          profile_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          channel_id: string
+          created_at?: string
+          emoji: string
+          message_id: string
+          profile_id: string
+        }
+        Update: {
+          channel_id?: string
+          created_at?: string
+          emoji?: string
+          message_id?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reactions_message_id_channel_id_fkey"
+            columns: ["message_id", "channel_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id", "channel_id"]
+          },
+          {
+            foreignKeyName: "reactions_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      thread_reads: {
+        Row: {
+          last_read_at: string
+          parent_id: string
+          profile_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          last_read_at: string
+          parent_id: string
+          profile_id: string
+        }
+        Update: {
+          last_read_at?: string
+          parent_id?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "thread_reads_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "thread_reads_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -285,6 +451,10 @@ export type Database = {
     Functions: {
       add_channel_member: {
         Args: { channel: string; profile: string }
+        Returns: undefined
+      }
+      cancel_meetup: {
+        Args: { meetup: string; reason: string }
         Returns: undefined
       }
       club_invite: {
@@ -321,13 +491,29 @@ export type Database = {
       leave_channel: { Args: { channel: string }; Returns: undefined }
       leave_club: { Args: { club: string }; Returns: undefined }
       mark_read: { Args: { channel: string; read_at: string }; Returns: string }
+      mark_thread_read: {
+        Args: { parent: string; read_at: string }
+        Returns: string
+      }
       open_dm: { Args: { club: string; other: string }; Returns: string }
+      plan_meetup: {
+        Args: {
+          channel: string
+          measure: string
+          place: string
+          starts_at: string
+          time_zone: string
+          title: string
+        }
+        Returns: string
+      }
       unread_counts: {
         Args: Record<PropertyKey, never>
         Returns: {
           channel_id: string
           last_read_at: string
           mentions: number
+          threads: number
           unread: number
         }[]
       }
@@ -342,6 +528,17 @@ export type Database = {
           crest: string
           description: string
           name: string
+        }
+        Returns: undefined
+      }
+      update_meetup: {
+        Args: {
+          measure: string
+          meetup: string
+          place: string
+          starts_at: string
+          time_zone: string
+          title: string
         }
         Returns: undefined
       }

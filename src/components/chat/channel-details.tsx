@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar } from "./avatar";
 import { ChannelForm } from "./channel-form";
 import { useBasePath, useChat } from "./chat-provider";
+import { PresenceMark } from "./presence";
 import { ConfirmButton } from "./confirm-dialog";
 import { SubpageHeader } from "./subpage-header";
 
@@ -27,6 +28,7 @@ export function ChannelDetails({
   );
   const club = useChat((state) => state.clubs.find((c) => c.id === clubId));
   const profiles = useChat((state) => state.profiles);
+  const presence = useChat((state) => state.presence);
   const myId = useChat((state) => state.me?.id);
   const updateChannel = useChat((state) => state.updateChannel);
   const joinChannel = useChat((state) => state.joinChannel);
@@ -134,16 +136,25 @@ export function ChannelDetails({
             <ul className="flex flex-col gap-2">
               {members.map((member) => (
                 <li key={member.id} className="flex items-center gap-3">
-                  <Avatar
-                    seed={member.avatarSeed}
-                    url={member.avatarUrl}
-                    className="h-8 w-8"
-                  />
-                  <span className="min-w-0 truncate text-base text-ink">
+                  <span className="relative shrink-0">
+                    <Avatar
+                      seed={member.avatarSeed}
+                      url={member.avatarUrl}
+                      className="h-8 w-8"
+                    />
+                    <PresenceMark
+                      presence={presence[member.id] ?? "offline"}
+                      on="ground"
+                    />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-base text-ink">
                     {member.displayName}
                     {member.id === myId && (
                       <span className="text-ink-2"> (you)</span>
                     )}
+                  </span>
+                  <span className="shrink-0 text-sm text-ink-2 capitalize">
+                    {presence[member.id] ?? "offline"}
                   </span>
                 </li>
               ))}

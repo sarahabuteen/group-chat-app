@@ -84,8 +84,41 @@ export type Message = {
   clientId: string;
   createdAt: string;
   editedAt: string | null;
+  // Grouped by emoji, in the order each was first used.
+  reactions: Reaction[];
   // Only on the sender's screen, and never stored.
   status?: "sending" | "failed";
+};
+
+// A channel's meet-up: the next one, or the last if nothing's been planned
+// since.
+export type Meetup = {
+  id: string;
+  channelId: string;
+  title: string;
+  place: string;
+  // The club's own measure: "8.2 km", "Ch. 1-12", "147 min".
+  measure: string;
+  // The instant it starts, and the time zone of the place it happens in:
+  // its day and clock time are read in that zone, for everyone.
+  startsAt: string;
+  timeZone: string;
+  // Null once the organizer has gone.
+  organizerId: string | null;
+  goingIds: string[];
+  canceledReason: string | null;
+};
+
+// What someone fills in to plan a meet-up, or change one.
+export type MeetupDraft = Pick<
+  Meetup,
+  "title" | "place" | "measure" | "startsAt" | "timeZone"
+>;
+
+export type Reaction = {
+  emoji: string;
+  // Who reacted with it, first to last.
+  profileIds: string[];
 };
 
 // How many messages load at a time.
@@ -109,6 +142,9 @@ export type Unread = {
   count: number;
   // How many of those mention this person.
   mentions: number;
+  // How many of the channel's threads have replies this person hasn't
+  // read. Only threads they're in count (src/lib/chat/threads.ts).
+  threads: number;
 };
 
 export type Snapshot = {
@@ -116,8 +152,13 @@ export type Snapshot = {
   profiles: Profile[];
   clubs: Club[];
   channels: Channel[];
+  // Each channel's current meet-up, for the channels that have one.
+  meetups: Meetup[];
   // By channel id, for the channels this person is in.
   unread: Record<string, Unread>;
+  // Where this person has read up to in each thread they've opened, by
+  // the id of the message it hangs from.
+  threadReads: Record<string, string>;
 };
 
 export type NewMessage = {
@@ -132,13 +173,32 @@ export type NewMessage = {
 export type ChatEvent =
   | { type: "message"; message: Message }
   | { type: "presence"; profileId: string; presence: Presence }
+  // Someone added a reaction to a message, or took theirs back.
+  | {
+      type: "reaction";
+      channelId: string;
+      messageId: string;
+      emoji: string;
+      profileId: string;
+      on: boolean;
+    }
+  // Someone said they're going to a meet-up, or that they aren't after all.
+  | { type: "rsvp"; meetupId: string; profileId: string; going: boolean }
   // A club or a channel, or who's in it, changed: load everything again.
   | { type: "changed" }
   // This person read a channel up to here, on this device or another.
   | { type: "read"; channelId: string; lastReadAt: string }
+  // The same for a thread.
+  | { type: "threadRead"; parentId: string; lastReadAt: string }
   // Someone is typing, for this many seconds unless more arrives. Zero
-  // means they stopped.
-  | { type: "typing"; channelId: string; profileId: string; seconds: number };
+  // means they stopped. In a thread, parentId says which.
+  | {
+      type: "typing";
+      channelId: string;
+      parentId?: string | null;
+      profileId: string;
+      seconds: number;
+    };
 
 export type Presence = "online" | "away" | "offline";
 
@@ -166,10 +226,30 @@ export type DataSource = {
     since: string,
   ): Promise<Message[] | null>;
   sendMessage(message: NewMessage, authorId: string): Promise<Message>;
+  // The reactions on a channel's messages from a moment on, by message id,
+  // for catching up after a dropped connection. A message that's missing
+  // has none.
+  loadReactions(
+    channelId: string,
+    since: string,
+  ): Promise<Record<string, Reaction[]>>;
+  // Adds this person's reaction to a message, or takes it back. Doing
+  // either twice changes nothing.
+  setReaction(
+    reaction: {
+      channelId: string;
+      messageId: string;
+      emoji: string;
+      on: boolean;
+    },
+    profileId: string,
+  ): Promise<void>;
   // The unread counts again, after a reconnect or a read somewhere else.
   loadUnread(): Promise<Record<string, Unread>>;
   // Records that this person has read a channel up to a moment.
   markRead(channelId: string, lastReadAt: string): Promise<void>;
+  // The same for a thread, by the message it hangs from.
+  markThreadRead(parentId: string, lastReadAt: string): Promise<void>;
   // Clubs. Each returns once the change is made; the store then loads
   // everything again. Guests can't do any of these.
   createClub(draft: ClubDraft): Promise<string>;
@@ -190,6 +270,18 @@ export type DataSource = {
   ): Promise<void>;
   addChannelMember(channelId: string, profileId: string): Promise<void>;
   deleteChannel(channelId: string): Promise<void>;
+  // Meet-ups. Planning rejects with `code: "23505"` if the channel already
+  // has one coming up.
+  planMeetup(channelId: string, draft: MeetupDraft): Promise<void>;
+  updateMeetup(meetupId: string, draft: MeetupDraft): Promise<void>;
+  cancelMeetup(meetupId: string, reason: string): Promise<void>;
+  // Says this person is going, or isn't. Doing either twice changes
+  // nothing.
+  setRsvp(
+    meetup: Pick<Meetup, "id" | "channelId">,
+    going: boolean,
+    profileId: string,
+  ): Promise<void>;
   updateProfile(draft: ProfileDraft): Promise<void>;
   // The DM with someone in a club, made if this is the first time.
   openDm(clubId: string, profileId: string): Promise<string>;
@@ -197,6 +289,15 @@ export type DataSource = {
   // stop them. Called again with a newer snapshot, it moves to that one,
   // keeping what's still wanted.
   connect(snapshot: Snapshot, handlers: LiveHandlers): () => void;
-  // Tells the others in a channel that this person is typing, or stopped.
-  sendTyping(channelId: string, profileId: string, typing: boolean): void;
+  // Tells everyone this person has stopped using the app for a while, or
+  // is back.
+  setAway(away: boolean): void;
+  // Tells the others in a channel that this person is typing, or stopped,
+  // in the channel itself or in one of its threads.
+  sendTyping(
+    channelId: string,
+    profileId: string,
+    typing: boolean,
+    parentId: string | null,
+  ): void;
 };

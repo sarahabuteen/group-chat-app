@@ -1,4 +1,5 @@
 import { createStore } from "zustand/vanilla";
+import { withReaction } from "./reactions";
 import type {
   Channel,
   ChatEvent,
@@ -9,6 +10,8 @@ import type {
   Connection,
   DataSource,
   Invite,
+  Meetup,
+  MeetupDraft,
   Message,
   Page,
   Presence,
@@ -35,6 +38,8 @@ export type ChatState = {
   profiles: Record<string, Profile>;
   clubs: Club[];
   channels: Channel[];
+  // Each channel's current meet-up, by channel id.
+  meetups: Record<string, Meetup>;
   // Per channel, oldest first. Missing until the channel has been opened.
   messages: Record<string, Message[]>;
   // Per channel, whether older messages are left to load. Missing until
@@ -53,7 +58,11 @@ export type ChatState = {
   reading: string | null;
   // Anyone missing is offline.
   presence: Record<string, Presence>;
-  // Per channel, who's typing and when that runs out (a timestamp).
+  // Where this person has read up to in each thread they've opened, by
+  // the id of the message it hangs from.
+  threadReads: Record<string, string>;
+  // Who's typing and when that runs out (a timestamp): by channel id for
+  // the channel itself, and by parent message id for a thread.
   typing: Record<string, Record<string, number>>;
 
   // Loads everything and starts the live events. Returns how to stop them.
@@ -78,6 +87,13 @@ export type ChatState = {
   ): Promise<void>;
   addChannelMember(channelId: string, profileId: string): Promise<void>;
   deleteChannel(channelId: string): Promise<void>;
+  // Meet-ups: each resolves once the change shows here.
+  planMeetup(channelId: string, draft: MeetupDraft): Promise<void>;
+  updateMeetup(meetupId: string, draft: MeetupDraft): Promise<void>;
+  cancelMeetup(meetupId: string, reason: string): Promise<void>;
+  // Says you're going to a channel's meet-up, or takes it back. Shows at
+  // once, and is undone if the source refuses it.
+  toggleRsvp(channelId: string): Promise<void>;
   updateProfile(draft: ProfileDraft): Promise<void>;
   // The DM with someone in a club: resolves with its id once it's here.
   openDm(clubId: string, profileId: string): Promise<string>;
@@ -87,13 +103,29 @@ export type ChatState = {
   setReading(channelId: string, reading: boolean): void;
   // Loads the page before the oldest message here, if there is one.
   loadOlder(channelId: string): Promise<void>;
-  sendMessage(channelId: string, body: string): Promise<void>;
+  // parentId makes it a reply in that message's thread.
+  sendMessage(
+    channelId: string,
+    body: string,
+    parentId?: string | null,
+  ): Promise<void>;
+  // Call while a thread is open and on screen: everything in it is read.
+  readThread(channelId: string, parentId: string): void;
   // For a message that failed to send: try it again, or drop it. A retry
   // keeps the message's client id, so it can only ever arrive once.
   retryMessage(channelId: string, clientId: string): Promise<void>;
   deleteFailedMessage(channelId: string, clientId: string): void;
+  // Adds your reaction to a message, or takes it back if it's there. Shows
+  // at once, and is undone if the source refuses it.
+  toggleReaction(
+    channelId: string,
+    messageId: string,
+    emoji: string,
+  ): Promise<void>;
   // Call as the person types; pass false when they stop or clear the field.
-  setTyping(channelId: string, typing: boolean): void;
+  setTyping(channelId: string, typing: boolean, parentId?: string | null): void;
+  // You've stopped using the app for a while, or you're back.
+  setAway(away: boolean): void;
   // The one way in for anything live: a real-time event, the guest script,
   // or the server's answer to your own send.
   applyEvent(event: ChatEvent): void;
@@ -176,7 +208,7 @@ export function createChatStore(source: DataSource) {
       set({
         unread: {
           ...state.unread,
-          [channelId]: { lastReadAt, count: 0, mentions: 0 },
+          [channelId]: { ...current, lastReadAt, count: 0, mentions: 0 },
         },
       });
       clearTimeout(readTimers.get(channelId));
@@ -202,6 +234,16 @@ export function createChatStore(source: DataSource) {
       if (reading) markRead(reading);
     }
 
+    // Several things can change the counts at once (a burst of replies):
+    // ask once they've settled.
+    let unreadTimer: ReturnType<typeof setTimeout> | undefined;
+    function refreshUnreadSoon() {
+      clearTimeout(unreadTimer);
+      unreadTimer = setTimeout(() => {
+        refreshUnread().catch(() => {});
+      }, CHANGE_DELAY);
+    }
+
     // Fetches what a channel missed, from a little before its newest
     // confirmed message. The same message arriving twice is one message.
     async function catchUpChannel(channelId: string) {
@@ -219,6 +261,26 @@ export function createChatStore(source: DataSource) {
           messages: {
             ...state.messages,
             [channelId]: fresh.reduce(upsert, state.messages[channelId] ?? []),
+          },
+        }));
+        // Reactions can land on any message, however old: take the source's
+        // word for everything loaded here.
+        const oldest = get().messages[channelId]?.find((m) => !m.status);
+        if (!oldest) return;
+        const reactions = await source.loadReactions(
+          channelId,
+          oldest.createdAt,
+        );
+        set((state) => ({
+          messages: {
+            ...state.messages,
+            [channelId]: (state.messages[channelId] ?? []).map((m) => {
+              const now = reactions[m.id] ?? [];
+              return m.status ||
+                JSON.stringify(now) === JSON.stringify(m.reactions)
+                ? m
+                : { ...m, reactions: now };
+            }),
           },
         }));
         return;
@@ -256,7 +318,11 @@ export function createChatStore(source: DataSource) {
         profiles: Object.fromEntries(snapshot.profiles.map((p) => [p.id, p])),
         clubs: snapshot.clubs,
         channels: snapshot.channels,
+        meetups: Object.fromEntries(
+          snapshot.meetups.map((m) => [m.channelId, m]),
+        ),
         unread: snapshot.unread,
+        threadReads: { ...snapshot.threadReads, ...get().threadReads },
       });
       // No disconnect first: the source moves to the new snapshot itself,
       // keeping the live topics that are still wanted.
@@ -264,12 +330,9 @@ export function createChatStore(source: DataSource) {
         onEvent: (event) => get().applyEvent(event),
         onConnection: (connection) => {
           const was = get().connection;
-          // Nobody is known to be around while we can't hear them.
-          set(
-            connection === "offline"
-              ? { connection, presence: {} }
-              : { connection },
-          );
+          // Presence is the source's to keep right through a drop: it
+          // gives everyone a grace period, then reports them gone.
+          set({ connection });
           if (connection === "connected" && was !== "connected") catchUp();
         },
       });
@@ -300,6 +363,7 @@ export function createChatStore(source: DataSource) {
       profiles: {},
       clubs: [],
       channels: [],
+      meetups: {},
       messages: {},
       history: {},
       unread: {},
@@ -307,6 +371,7 @@ export function createChatStore(source: DataSource) {
       entries: {},
       reading: null,
       presence: {},
+      threadReads: {},
       typing: {},
 
       start() {
@@ -454,7 +519,7 @@ export function createChatStore(source: DataSource) {
         }
       },
 
-      async sendMessage(channelId, body) {
+      async sendMessage(channelId, body, parentId = null) {
         const me = get().me;
         if (!me) return;
 
@@ -463,15 +528,57 @@ export function createChatStore(source: DataSource) {
           id: clientId,
           channelId,
           authorId: me.id,
-          parentId: null,
+          parentId,
           body,
           clientId,
           createdAt: new Date().toISOString(),
           editedAt: null,
+          reactions: [],
           status: "sending",
         };
         lastTypingSent = 0;
         await deliver(optimistic);
+      },
+
+      planMeetup: (channelId, draft) =>
+        changed(source.planMeetup(channelId, draft)),
+      updateMeetup: (meetupId, draft) =>
+        changed(source.updateMeetup(meetupId, draft)),
+      cancelMeetup: (meetupId, reason) =>
+        changed(source.cancelMeetup(meetupId, reason)),
+
+      async toggleRsvp(channelId) {
+        const me = get().me;
+        const meetup = get().meetups[channelId];
+        if (!me || !meetup) return;
+        const going = !meetup.goingIds.includes(me.id);
+        const rsvp = { meetupId: meetup.id, profileId: me.id };
+        get().applyEvent({ type: "rsvp", ...rsvp, going });
+        try {
+          await source.setRsvp(meetup, going, me.id);
+        } catch (error) {
+          get().applyEvent({ type: "rsvp", ...rsvp, going: !going });
+          throw error;
+        }
+      },
+
+      async toggleReaction(channelId, messageId, emoji) {
+        const me = get().me;
+        const message = get().messages[channelId]?.find(
+          (m) => m.id === messageId && !m.status,
+        );
+        if (!me || !message) return;
+        const on = !message.reactions.some(
+          (r) => r.emoji === emoji && r.profileIds.includes(me.id),
+        );
+        const reaction = { channelId, messageId, emoji, profileId: me.id };
+        get().applyEvent({ type: "reaction", ...reaction, on });
+        try {
+          await source.setReaction({ channelId, messageId, emoji, on }, me.id);
+        } catch (error) {
+          get().applyEvent({ type: "reaction", ...reaction, on: !on });
+          throw error;
+        }
       },
 
       async retryMessage(channelId, clientId) {
@@ -492,7 +599,24 @@ export function createChatStore(source: DataSource) {
         }));
       },
 
-      setTyping(channelId, typing) {
+      readThread(channelId, parentId) {
+        const newest = get().messages[channelId]?.findLast(
+          (m) => m.parentId === parentId && !m.status,
+        );
+        if (!newest || newest.createdAt <= (get().threadReads[parentId] ?? ""))
+          return;
+        set((state) => ({
+          threadReads: { ...state.threadReads, [parentId]: newest.createdAt },
+        }));
+        // If this fails, the next read or reload puts it right.
+        source
+          .markThreadRead(parentId, newest.createdAt)
+          .then(refreshUnreadSoon, () => {});
+      },
+
+      setAway: (away) => source.setAway(away),
+
+      setTyping(channelId, typing, parentId = null) {
         const me = get().me;
         if (!me) return;
         const now = Date.now();
@@ -500,7 +624,7 @@ export function createChatStore(source: DataSource) {
         // Nothing to take back if nothing was sent.
         if (!typing && lastTypingSent === 0) return;
         lastTypingSent = typing ? now : 0;
-        source.sendTyping(channelId, me.id, typing);
+        source.sendTyping(channelId, me.id, typing, parentId);
       },
 
       applyEvent(event) {
@@ -564,17 +688,82 @@ export function createChatStore(source: DataSource) {
                   : state.markers,
               messages: {
                 ...state.messages,
-                [message.channelId]: upsert(list, message),
+                // News of a message never carries its reactions: keep any
+                // that got here first.
+                [message.channelId]: upsert(list, {
+                  ...message,
+                  reactions:
+                    list.find((m) => m.id === message.id)?.reactions ??
+                    message.reactions,
+                }),
               },
               // Their message landing is the end of their typing.
               typing: withoutTyping(
                 state.typing,
-                message.channelId,
+                message.parentId ?? message.channelId,
                 message.authorId,
               ),
             };
           });
           if (get().reading === message.channelId) markRead(message.channelId);
+          // Someone's reply may have made a thread unread: the source says
+          // whether this person is in it.
+          if (
+            message.parentId &&
+            !message.status &&
+            message.authorId !== get().me?.id
+          )
+            refreshUnreadSoon();
+          return;
+        }
+
+        if (event.type === "rsvp") {
+          const { meetupId, profileId, going } = event;
+          set((state) => {
+            const meetup = Object.values(state.meetups).find(
+              (m) => m.id === meetupId,
+            );
+            // An echo of what's already here, or a meet-up that's gone.
+            if (!meetup || meetup.goingIds.includes(profileId) === going)
+              return state;
+            return {
+              meetups: {
+                ...state.meetups,
+                [meetup.channelId]: {
+                  ...meetup,
+                  goingIds: going
+                    ? [...meetup.goingIds, profileId]
+                    : meetup.goingIds.filter((id) => id !== profileId),
+                },
+              },
+            };
+          });
+          return;
+        }
+
+        if (event.type === "reaction") {
+          const { channelId, messageId, emoji, profileId, on } = event;
+          set((state) => {
+            const list = state.messages[channelId];
+            const message = list?.find((m) => m.id === messageId);
+            if (!list || !message) return state;
+            const reactions = withReaction(
+              message.reactions,
+              emoji,
+              profileId,
+              on,
+            );
+            // An echo of what's already here.
+            if (reactions === message.reactions) return state;
+            return {
+              messages: {
+                ...state.messages,
+                [channelId]: list.map((m) =>
+                  m === message ? { ...m, reactions } : m,
+                ),
+              },
+            };
+          });
           return;
         }
 
@@ -598,6 +787,20 @@ export function createChatStore(source: DataSource) {
           return;
         }
 
+        // A thread read on another device (or the echo of a read here).
+        if (event.type === "threadRead") {
+          if (event.lastReadAt > (get().threadReads[event.parentId] ?? "")) {
+            set((state) => ({
+              threadReads: {
+                ...state.threadReads,
+                [event.parentId]: event.lastReadAt,
+              },
+            }));
+            refreshUnreadSoon();
+          }
+          return;
+        }
+
         if (event.type === "presence") {
           set((state) => ({
             presence: { ...state.presence, [event.profileId]: event.presence },
@@ -605,8 +808,10 @@ export function createChatStore(source: DataSource) {
           return;
         }
 
-        // Typing. Your own never shows.
-        const { channelId, profileId, seconds } = event;
+        // Typing. Your own never shows. A thread's typing is kept under its
+        // parent message, the channel's under the channel.
+        const { profileId, seconds } = event;
+        const channelId = event.parentId ?? event.channelId;
         if (profileId === get().me?.id) return;
         const key = `${channelId}:${profileId}`;
         clearTimeout(typingTimers.get(key));
