@@ -40,6 +40,12 @@ export function ChatHome() {
       <Link href={`${basePath}/new`} className={buttonClass()}>
         Start a club
       </Link>
+      <Link
+        href={`${basePath}/settings`}
+        className="text-sm font-semibold text-club-ink underline underline-offset-2 outline-offset-2 outline-club-ink focus-visible:outline-2"
+      >
+        Edit your profile
+      </Link>
       <form action={signOut}>
         <Button type="submit" variant="secondary">
           Sign out

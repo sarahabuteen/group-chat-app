@@ -4,6 +4,7 @@ import type {
   ChatEvent,
   Club,
   ChannelDraft,
+  ProfileDraft,
   ClubDraft,
   Connection,
   DataSource,
@@ -77,6 +78,7 @@ export type ChatState = {
   ): Promise<void>;
   addChannelMember(channelId: string, profileId: string): Promise<void>;
   deleteChannel(channelId: string): Promise<void>;
+  updateProfile(draft: ProfileDraft): Promise<void>;
   // The DM with someone in a club: resolves with its id once it's here.
   openDm(clubId: string, profileId: string): Promise<string>;
   // Call when a channel comes on screen: decides where its "new" line goes.
@@ -383,6 +385,8 @@ export function createChatStore(source: DataSource) {
       addChannelMember: (channelId, profileId) =>
         changed(source.addChannelMember(channelId, profileId)),
       deleteChannel: (channelId) => changed(source.deleteChannel(channelId)),
+
+      updateProfile: (draft) => changed(source.updateProfile(draft)),
 
       async openDm(clubId, profileId) {
         // One that's already here needs no round trip.

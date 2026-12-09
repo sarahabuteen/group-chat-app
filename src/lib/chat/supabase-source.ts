@@ -23,13 +23,7 @@ const SEND_TIMEOUT = 10_000;
 // One timestamp format everywhere, so messages sort as strings.
 const iso = (value: string) => new Date(value).toISOString();
 
-const toProfile = (
-  row: Pick<Tables<"profiles">, "id" | "display_name" | "avatar_seed">,
-): Profile => ({
-  id: row.id,
-  displayName: row.display_name,
-  avatarSeed: row.avatar_seed,
-});
+const AVATARS = "avatars";
 
 const toMessage = (row: Tables<"messages">): Message => ({
   id: row.id,
@@ -52,6 +46,22 @@ function unwrap<T>(result: { data: T | null; error: unknown }): T {
 // security, so it only ever returns what this person is allowed to see.
 export function createSupabaseSource(): DataSource {
   const supabase = createClient();
+
+  const toProfile = (
+    row: Pick<
+      Tables<"profiles">,
+      "id" | "display_name" | "avatar_seed" | "avatar_path"
+    >,
+  ): Profile => ({
+    id: row.id,
+    displayName: row.display_name,
+    avatarSeed: row.avatar_seed,
+    // The bucket is public, so this is a plain address, with no request.
+    avatarUrl: row.avatar_path
+      ? supabase.storage.from(AVATARS).getPublicUrl(row.avatar_path).data
+          .publicUrl
+      : null,
+  });
   async function loadUnread() {
     const rows = unwrap(await supabase.rpc("unread_counts"));
     return Object.fromEntries(
@@ -107,7 +117,7 @@ export function createSupabaseSource(): DataSource {
         await Promise.all([
           supabase
             .from("profiles")
-            .select("id, user_id, display_name, avatar_seed"),
+            .select("id, user_id, display_name, avatar_seed, avatar_path"),
           supabase.from("clubs").select("*").order("created_at"),
           supabase.from("club_members").select("club_id, profile_id"),
           supabase.from("channels").select("*").order("name"),
@@ -321,6 +331,47 @@ export function createSupabaseSource(): DataSource {
         channel: channelId,
       });
       if (error) throw error;
+    },
+
+    async updateProfile({ displayName, avatar }) {
+      const { data: auth } = await supabase.auth.getClaims();
+      const userId = auth?.claims?.sub;
+      if (!userId) throw new Error("Not signed in");
+
+      const patch: { display_name: string; avatar_path?: string | null } = {
+        display_name: displayName,
+      };
+      if (avatar === null) patch.avatar_path = null;
+      else if (avatar) {
+        // A new name each time, so no browser shows the old picture.
+        const path = `${userId}/${crypto.randomUUID()}.jpg`;
+        const { error } = await supabase.storage
+          .from(AVATARS)
+          .upload(path, avatar, {
+            contentType: "image/jpeg",
+            cacheControl: "31536000",
+          });
+        if (error) throw error;
+        patch.avatar_path = path;
+      }
+
+      const { error } = await supabase
+        .from("profiles")
+        .update(patch)
+        .eq("user_id", userId);
+      if (error) throw error;
+
+      // Clear out the pictures that are no longer used. If this fails,
+      // the next change tries again.
+      if (avatar !== undefined) {
+        const { data: files } = await supabase.storage
+          .from(AVATARS)
+          .list(userId);
+        const old = (files ?? [])
+          .map((file) => `${userId}/${file.name}`)
+          .filter((path) => path !== patch.avatar_path);
+        if (old.length) await supabase.storage.from(AVATARS).remove(old);
+      }
     },
 
     async openDm(clubId, profileId) {

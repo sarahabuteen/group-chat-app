@@ -100,6 +100,7 @@ export function Conversation({
               {other && (
                 <Avatar
                   seed={other.avatarSeed}
+                  url={other.avatarUrl}
                   className="h-[1em] w-[1em] shrink-0 rounded-xs"
                 />
               )}

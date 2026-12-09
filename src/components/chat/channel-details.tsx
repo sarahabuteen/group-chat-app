@@ -134,7 +134,11 @@ export function ChannelDetails({
             <ul className="flex flex-col gap-2">
               {members.map((member) => (
                 <li key={member.id} className="flex items-center gap-3">
-                  <Avatar seed={member.avatarSeed} className="h-8 w-8" />
+                  <Avatar
+                    seed={member.avatarSeed}
+                    url={member.avatarUrl}
+                    className="h-8 w-8"
+                  />
                   <span className="min-w-0 truncate text-base text-ink">
                     {member.displayName}
                     {member.id === myId && (

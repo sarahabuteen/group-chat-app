@@ -164,6 +164,7 @@ export function createGuestSource(): DataSource {
       return id;
     },
 
+    updateProfile: membersOnly,
     createClub: membersOnly,
     loadInvite: membersOnly,
     joinClub: membersOnly,

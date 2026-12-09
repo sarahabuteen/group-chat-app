@@ -3,7 +3,18 @@
 export type Profile = {
   id: string;
   displayName: string;
+  // What the generated avatar is drawn from.
   avatarSeed: string;
+  // The picture they uploaded, if they have.
+  avatarUrl: string | null;
+};
+
+// A change to your own profile. A new picture arrives already resized;
+// null goes back to the generated avatar, and leaving it out keeps
+// whichever is there.
+export type ProfileDraft = {
+  displayName: string;
+  avatar?: Blob | null;
 };
 
 export type Club = {
@@ -179,6 +190,7 @@ export type DataSource = {
   ): Promise<void>;
   addChannelMember(channelId: string, profileId: string): Promise<void>;
   deleteChannel(channelId: string): Promise<void>;
+  updateProfile(draft: ProfileDraft): Promise<void>;
   // The DM with someone in a club, made if this is the first time.
   openDm(clubId: string, profileId: string): Promise<string>;
   // Starts the live events for everything in the snapshot. Returns how to

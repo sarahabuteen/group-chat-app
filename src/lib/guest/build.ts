@@ -87,11 +87,13 @@ export function buildGuestData(): GuestData {
       id: guestId,
       displayName: sample.guest.displayName,
       avatarSeed: sample.guest.avatarSeed,
+      avatarUrl: null,
     },
     profiles: [sample.guest, ...people].map((u) => ({
       id: u.id,
       displayName: u.displayName,
       avatarSeed: "avatarSeed" in u ? (u.avatarSeed as string) : u.id,
+      avatarUrl: null,
     })),
     presence: Object.fromEntries(
       people

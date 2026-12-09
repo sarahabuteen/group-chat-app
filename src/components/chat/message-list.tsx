@@ -337,6 +337,7 @@ function MessageRow({
           ) : (
             <Avatar
               seed={author?.avatarSeed ?? message.authorId}
+              url={author?.avatarUrl}
               className="h-8 w-8 tablet:h-10 tablet:w-10"
             />
           )}

@@ -290,7 +290,7 @@ function ChannelList({
 
       {me && (
         <footer className="flex items-center gap-3 border-t border-club-active px-4 py-3">
-          <Avatar seed={me.avatarSeed} className="h-8 w-8" />
+          <Avatar seed={me.avatarSeed} url={me.avatarUrl} className="h-8 w-8" />
           {guest ? (
             <>
               {/* Always on screen: this is a guest view, and it isn't kept. */}
@@ -309,9 +309,14 @@ function ChannelList({
             </>
           ) : (
             <>
-              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-on-club">
-                {me.displayName}
-              </span>
+              <Link
+                href={`${basePath}/settings`}
+                title="Your profile"
+                className="flex h-11 min-w-0 flex-1 items-center rounded-sm px-1 text-sm font-semibold text-on-club outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep focus-visible:outline-2 tablet:h-9"
+              >
+                <span className="truncate">{me.displayName}</span>
+                <span className="sr-only">: your profile</span>
+              </Link>
               <form action={signOut}>
                 <button
                   type="submit"
@@ -398,6 +403,7 @@ function DmList({
                   <span className="relative shrink-0">
                     <Avatar
                       seed={other.avatarSeed}
+                      url={other.avatarUrl}
                       className="h-5 w-5 rounded-xs"
                     />
                     <PresenceMark presence={status} />
@@ -482,6 +488,7 @@ function MemberList({ club }: { club: Club }) {
               <span className="relative shrink-0">
                 <Avatar
                   seed={member.avatarSeed}
+                  url={member.avatarUrl}
                   className="h-5 w-5 rounded-xs"
                 />
                 <PresenceMark presence={member.presence} />

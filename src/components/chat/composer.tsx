@@ -19,6 +19,7 @@ type Suggestion = {
   label: string;
   token: string;
   avatarSeed?: string;
+  avatarUrl?: string | null;
   isPrivate?: boolean;
 };
 
@@ -101,6 +102,7 @@ export function Composer({
             label: `@${p.displayName}`,
             token: `<@${p.id}>`,
             avatarSeed: p.avatarSeed,
+            avatarUrl: p.avatarUrl,
           }))
       : clubChannels
           .filter((c) => matches(c.name, trigger.query))
@@ -198,6 +200,7 @@ export function Composer({
               {suggestion.avatarSeed ? (
                 <Avatar
                   seed={suggestion.avatarSeed}
+                  url={suggestion.avatarUrl}
                   className="h-5 w-5 shrink-0 rounded-xs"
                 />
               ) : suggestion.isPrivate ? (

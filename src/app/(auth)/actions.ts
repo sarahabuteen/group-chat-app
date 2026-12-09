@@ -1,6 +1,8 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { safeNext } from "@/lib/auth/next";
 import { createClient } from "@/lib/supabase/server";
 
 export type AuthState = {
@@ -18,14 +20,13 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const field = (formData: FormData, name: string) =>
   String(formData.get(name) ?? "");
 
-// Where to go once signed in: the page they were sent here from, if it's
-// one of the app's own. Anything else (another site, a tricky path) is
-// ignored.
-function destination(formData: FormData) {
-  const next = field(formData, "next");
-  return /^\/app\/[A-Za-z0-9/_-]*$/.test(next) && !next.includes("//")
-    ? next
-    : "/app";
+// Where to go once signed in: the page they were sent here from.
+const destination = (formData: FormData) => safeNext(field(formData, "next"));
+
+// This site's own address, for the links in the emails it asks for.
+async function siteOrigin() {
+  const list = await headers();
+  return list.get("origin") ?? `https://${list.get("host")}`;
 }
 
 export async function signUp(
@@ -50,8 +51,13 @@ export async function signUp(
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    // The database makes the profile from this (handle_new_user).
-    options: { data: { display_name: displayName } },
+    options: {
+      // The database makes the profile from this (handle_new_user).
+      data: { display_name: displayName },
+      // With email confirmation on, the link in the email comes back here
+      // and carries on to where they were going (an invite link, say).
+      emailRedirectTo: `${await siteOrigin()}/auth/confirm?next=${encodeURIComponent(destination(formData))}`,
+    },
   });
 
   if (error) {
@@ -110,6 +116,74 @@ export async function signIn(
   }
 
   redirect(destination(formData));
+}
+
+// Emails a link to choose a new password. It says the same thing whether
+// or not the email has an account, so it can't be used to find out.
+export async function requestReset(
+  _previous: AuthState,
+  formData: FormData,
+): Promise<AuthState> {
+  const email = field(formData, "email").trim();
+  if (!EMAIL.test(email))
+    return {
+      errors: { email: "Enter your email address." },
+      values: { email },
+    };
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${await siteOrigin()}/auth/confirm?next=/reset-password`,
+  });
+
+  if (error?.code === "over_email_send_rate_limit")
+    return {
+      message: "Too many emails just now. Wait a few minutes and try again.",
+      values: { email },
+    };
+  if (error && error.status !== 400 && error.status !== 422)
+    return {
+      message: "We couldn't send the email. Try again in a moment.",
+      values: { email },
+    };
+
+  return {
+    notice: true,
+    message: `If ${email} has an account, we've sent it a link to choose a new password. It works once, in this browser, for an hour.`,
+  };
+}
+
+// Sets a new password for whoever the emailed link signed in.
+export async function resetPassword(
+  _previous: AuthState,
+  formData: FormData,
+): Promise<AuthState> {
+  const password = field(formData, "password");
+  if (password.length < MIN_PASSWORD)
+    return { errors: { password: `Use at least ${MIN_PASSWORD} characters.` } };
+
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  if (!data?.claims?.sub)
+    return {
+      message:
+        "This link has expired or was already used. Ask for a new one from the sign-in page.",
+    };
+
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) {
+    if (error.code === "same_password")
+      return {
+        errors: { password: "That's your current password. Choose a new one." },
+      };
+    if (error.code === "weak_password")
+      return { errors: { password: error.message } };
+    return {
+      message: "We couldn't save your password. Try again in a moment.",
+    };
+  }
+
+  redirect("/app");
 }
 
 export async function signOut() {

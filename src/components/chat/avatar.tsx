@@ -20,26 +20,29 @@ async function draw(seed: string) {
   return uri;
 }
 
-// Decorative: the person's name is always beside it.
+// Decorative: the person's name is always beside it. Shows the picture
+// they uploaded, or else the one generated from their seed.
 export function Avatar({
   seed,
+  url,
   className = "",
 }: {
   seed: string;
+  url?: string | null;
   className?: string;
 }) {
   // Only counts what has been drawn; the picture itself lives in the cache.
   const [, setDrawn] = useState(0);
-  const uri = cache.get(seed);
+  const uri = url ?? cache.get(seed);
 
   useEffect(() => {
-    if (cache.has(seed)) return;
+    if (url || cache.has(seed)) return;
     let current = true;
     void draw(seed).then(() => current && setDrawn((count) => count + 1));
     return () => {
       current = false;
     };
-  }, [seed]);
+  }, [seed, url]);
 
   return (
     <span
@@ -47,8 +50,8 @@ export function Avatar({
       className={`block shrink-0 overflow-hidden rounded-md bg-card ${className}`}
     >
       {uri && (
-        // eslint-disable-next-line @next/next/no-img-element -- an inline SVG data URI
-        <img src={uri} alt="" className="h-full w-full" />
+        // eslint-disable-next-line @next/next/no-img-element -- an inline SVG data URI, or a small picture already sized for this
+        <img src={uri} alt="" className="h-full w-full object-cover" />
       )}
     </span>
   );
