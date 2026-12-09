@@ -13,6 +13,7 @@ import type {
   Meetup,
   MeetupDraft,
   Message,
+  Notify,
   Page,
   Presence,
   Profile,
@@ -111,6 +112,9 @@ export type ChatState = {
   ): Promise<void>;
   // Call while a thread is open and on screen: everything in it is read.
   readThread(channelId: string, parentId: string): void;
+  // Changes what a channel raises a badge for. Shows at once, and is undone
+  // if the source refuses it.
+  setNotify(channelId: string, notify: Notify): Promise<void>;
   // For a message that failed to send: try it again, or drop it. A retry
   // keeps the message's client id, so it can only ever arrive once.
   retryMessage(channelId: string, clientId: string): Promise<void>;
@@ -599,6 +603,18 @@ export function createChatStore(source: DataSource) {
         }));
       },
 
+      async setNotify(channelId, notify) {
+        const was = get().unread[channelId]?.notify;
+        if (!was || was === notify) return;
+        get().applyEvent({ type: "notify", channelId, notify });
+        try {
+          await source.setNotify(channelId, notify);
+        } catch (error) {
+          get().applyEvent({ type: "notify", channelId, notify: was });
+          throw error;
+        }
+      },
+
       readThread(channelId, parentId) {
         const newest = get().messages[channelId]?.findLast(
           (m) => m.parentId === parentId && !m.status,
@@ -714,6 +730,20 @@ export function createChatStore(source: DataSource) {
             message.authorId !== get().me?.id
           )
             refreshUnreadSoon();
+          return;
+        }
+
+        if (event.type === "notify") {
+          set((state) => {
+            const unread = state.unread[event.channelId];
+            if (!unread || unread.notify === event.notify) return state;
+            return {
+              unread: {
+                ...state.unread,
+                [event.channelId]: { ...unread, notify: event.notify },
+              },
+            };
+          });
           return;
         }
 

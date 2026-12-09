@@ -74,11 +74,17 @@ It doesn't solve the book club's spoiler problem on its own. A thread hides repl
 
 <!-- How did you give members control over notifications without overwhelming them? -->
 
-**The problem I was solving:**
+**The problem I was solving:** A club's channels aren't equally important to everyone. The Thursday run matters to a runner every week; the kit swap matters twice a year. Without a way to turn a channel down, every badge looks the same and the ones that matter get lost.
 
-**My approach:** One setting per channel: everything, mentions only, or muted. It controls unread badges and mention counts. *(Decided before stage 1 because it shapes the schema; details to add in stage 5.)*
+**My approach:** One setting per channel, with three choices: everything, mentions only, or muted. It's changed from a bell in the channel's header, whose icon is the current setting, and it controls what the app already uses to get your attention: unread counts, mention badges, thread dots and the club switcher.
 
-**Why I chose this approach:**
+- **Everything** (the default for every channel, including ones you create or are added to): a count for each new message, a dot for replies in your threads, and mention badges.
+- **Mentions only:** just a badge when someone mentions you by name, on the channel and on the club's tile.
+- **Muted:** the channel shows a crossed bell and nothing from it reaches the club's tile or the "back to channels" count on phones. A direct mention still shows its badge beside the channel itself, so being asked for by name is never lost.
+
+The setting only changes badges. Messages still arrive, and the "new" line still marks where you left off, because the counts underneath are kept as they are and the setting decides which of them show. DMs have no setting: a DM is always for you.
+
+**Why I chose this approach:** The app has no push or browser notifications, so the honest thing to control is the surface it does have. One control per channel, placed where the noise is, is findable without a settings page and can't become as overwhelming as what it tames. I left out quiet hours for the same reason: a badge doesn't interrupt anyone at night, so a quiet-hours setting would have had nothing real to change. A person's setting and read position are private to them: other members can't read either.
 
 **What I'd do differently:**
 

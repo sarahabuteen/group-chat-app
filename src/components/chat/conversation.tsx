@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, use, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { badges } from "@/lib/chat/notify";
 import type { Channel } from "@/lib/chat/types";
 import { Announcer } from "./announcer";
 import { Avatar } from "./avatar";
@@ -14,6 +15,7 @@ import { ConnectionBar } from "./connection-bar";
 import { MeetupRow } from "./meetup-row";
 import { PresenceMark } from "./presence";
 import { MessageList } from "./message-list";
+import { NotifyControl } from "./notify-control";
 import { ThreadPanel } from "./thread";
 import { TypingLine } from "./typing-line";
 
@@ -51,7 +53,12 @@ export function Conversation({
     state.channels.reduce(
       (sum, c) =>
         c.clubId === clubId && c.id !== channelId
-          ? sum + (state.unread[c.id]?.count ?? 0)
+          ? // A muted channel never calls you back.
+            sum +
+            (badges(state.unread[c.id]).carries
+              ? badges(state.unread[c.id]).count +
+                badges(state.unread[c.id]).mentions
+              : 0)
           : sum,
       0,
     ),
@@ -153,6 +160,8 @@ export function Conversation({
               {channel.topic}
             </p>
           )}
+          {/* A DM is always for you: there's nothing to turn down. */}
+          {!channel.isDm && <NotifyControl channel={channel} />}
           {/* Guests can't change anything a channel's own page offers, and a
             DM has nothing to change. */}
           {!guest && !channel.isDm && (
@@ -160,7 +169,7 @@ export function Conversation({
               href={`${basePath}/${clubId}/${channelId}/details`}
               aria-label={`About this channel, ${members} ${members === 1 ? "member" : "members"}`}
               title="About this channel"
-              className="ml-auto flex h-11 shrink-0 items-center gap-1.5 self-center rounded-sm px-2 text-sm-strong outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep focus-visible:outline-2 tablet:h-9 tablet:text-ink-2 tablet:outline-club-ink tablet:hover:bg-card tablet:hover:text-ink"
+              className={`${channel.isMember ? "" : "ml-auto"} flex h-11 shrink-0 items-center gap-1.5 self-center rounded-sm px-2 text-sm-strong outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep focus-visible:outline-2 tablet:h-9 tablet:text-ink-2 tablet:outline-club-ink tablet:hover:bg-card tablet:hover:text-ink`}
             >
               <Users size={20} strokeWidth={1.75} aria-hidden="true" />
               <span aria-hidden="true">{members}</span>

@@ -1,7 +1,15 @@
 "use client";
 
 import { meetupWhen } from "@/lib/chat/meetup-time";
-import { Hash, Lock, LogOut, Plus, Search, Settings } from "lucide-react";
+import {
+  BellOff,
+  Hash,
+  Lock,
+  LogOut,
+  Plus,
+  Search,
+  Settings,
+} from "lucide-react";
 import Link from "next/link";
 import {
   useParams,
@@ -11,6 +19,7 @@ import {
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { UsualsMark } from "@/components/usuals-mark";
+import { badges } from "@/lib/chat/notify";
 import type { Club } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
 import { useBasePath, useChat, useIsGuest } from "./chat-provider";
@@ -104,14 +113,14 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
         {clubs.map((club) => {
           const current = club.id === currentId;
           const mine = channels.filter((c) => c.clubId === club.id);
-          const hasUnread = mine.some(
-            (c) => unread[c.id]?.count > 0 || unread[c.id]?.threads > 0,
-          );
+          // What each channel's own setting lets through; a muted one
+          // never reaches the club's tile.
+          const heard = mine
+            .map((c) => badges(unread[c.id]))
+            .filter((b) => b.carries);
+          const hasUnread = heard.some((b) => b.count > 0 || b.threads > 0);
           // A mention is the louder of the two: a count, not a dot.
-          const mentions = mine.reduce(
-            (sum, c) => sum + (unread[c.id]?.mentions ?? 0),
-            0,
-          );
+          const mentions = heard.reduce((sum, b) => sum + b.mentions, 0);
           // The club's next meet-up, from the channels this person can see.
           const next = mine
             .map((c) => meetups[c.id])
@@ -276,10 +285,11 @@ function ChannelList({
           {channels.map((channel) => {
             const current = channel.id === currentChannelId;
             const Icon = channel.isPrivate ? Lock : Hash;
-            const count = unread[channel.id]?.count ?? 0;
-            const mentions = unread[channel.id]?.mentions ?? 0;
-            // Threads this person is in, with replies they haven't read.
-            const threads = unread[channel.id]?.threads ?? 0;
+            // Threads are the ones this person is in, with replies they
+            // haven't read. The channel's setting decides what shows.
+            const { count, mentions, threads, notify } = badges(
+              unread[channel.id],
+            );
             return (
               <li key={channel.id}>
                 <Link
@@ -288,7 +298,7 @@ function ChannelList({
                   className={`flex h-11 items-center gap-2 rounded-sm px-2 text-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out focus-visible:outline-2 tablet:h-8 ${
                     current
                       ? "bg-club-active font-semibold text-on-club"
-                      : count > 0 || threads > 0
+                      : count > 0 || threads > 0 || mentions > 0
                         ? "font-semibold text-on-club hover:bg-club-deep"
                         : "hover:bg-club-deep"
                   }`}
@@ -300,6 +310,17 @@ function ChannelList({
                   <span className="min-w-0 flex-1 truncate">
                     {channel.name}
                   </span>
+                  {notify === "muted" && (
+                    <>
+                      <span className="sr-only">, muted</span>
+                      <BellOff
+                        size={14}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                        className="shrink-0 text-on-club-muted"
+                      />
+                    </>
+                  )}
                   {threads > 0 && (
                     // Quieter than a count: a dot, for replies in a
                     // thread you're in.
@@ -311,22 +332,24 @@ function ChannelList({
                       />
                     </>
                   )}
-                  {count > 0 && (
+                  {/* A mention is the loud one: the accent, and an @. It
+                      shows whatever the channel is set to. */}
+                  {mentions > 0 && (
                     <>
                       <span className="sr-only">
-                        , {count} unread
-                        {mentions > 0 &&
-                          `, ${mentions} ${mentions === 1 ? "mention" : "mentions"}`}
+                        , {mentions} {mentions === 1 ? "mention" : "mentions"}
                       </span>
-                      {/* A mention is the loud one: the accent, and an @. */}
-                      {mentions > 0 && (
-                        <span
-                          aria-hidden="true"
-                          className={`${badge} bg-accent text-on-accent`}
-                        >
-                          @{mentions}
-                        </span>
-                      )}
+                      <span
+                        aria-hidden="true"
+                        className={`${badge} bg-accent text-on-accent`}
+                      >
+                        @{mentions}
+                      </span>
+                    </>
+                  )}
+                  {count > 0 && (
+                    <>
+                      <span className="sr-only">, {count} unread</span>
                       <span
                         aria-hidden="true"
                         className={`${badge} bg-club-deep text-on-club ring-1 ring-on-club-muted`}

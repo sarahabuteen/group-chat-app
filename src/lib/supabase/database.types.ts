@@ -507,12 +507,17 @@ export type Database = {
         }
         Returns: string
       }
+      set_channel_notify: {
+        Args: { channel: string; level: string }
+        Returns: undefined
+      }
       unread_counts: {
         Args: Record<PropertyKey, never>
         Returns: {
           channel_id: string
           last_read_at: string
           mentions: number
+          notify: string
           threads: number
           unread: number
         }[]

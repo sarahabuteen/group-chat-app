@@ -145,7 +145,13 @@ export type Unread = {
   // How many of the channel's threads have replies this person hasn't
   // read. Only threads they're in count (src/lib/chat/threads.ts).
   threads: number;
+  // What this person lets the channel raise a badge for
+  // (src/lib/chat/notify.ts).
+  notify: Notify;
 };
+
+// A channel's notification setting: everything, mentions only, or muted.
+export type Notify = "all" | "mentions" | "muted";
 
 export type Snapshot = {
   me: Profile;
@@ -182,6 +188,9 @@ export type ChatEvent =
       profileId: string;
       on: boolean;
     }
+  // This person changed a channel's notification setting, here or on
+  // another device.
+  | { type: "notify"; channelId: string; notify: Notify }
   // Someone said they're going to a meet-up, or that they aren't after all.
   | { type: "rsvp"; meetupId: string; profileId: string; going: boolean }
   // A club or a channel, or who's in it, changed: load everything again.
@@ -250,6 +259,7 @@ export type DataSource = {
   markRead(channelId: string, lastReadAt: string): Promise<void>;
   // The same for a thread, by the message it hangs from.
   markThreadRead(parentId: string, lastReadAt: string): Promise<void>;
+  setNotify(channelId: string, notify: Notify): Promise<void>;
   // Clubs. Each returns once the change is made; the store then loads
   // everything again. Guests can't do any of these.
   createClub(draft: ClubDraft): Promise<string>;

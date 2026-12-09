@@ -11,6 +11,7 @@ import type {
   LiveHandlers,
   Meetup,
   Message,
+  Notify,
   Presence,
   Profile,
   Unread,
@@ -90,6 +91,7 @@ export function createSupabaseSource(): DataSource {
           count: row.unread,
           mentions: row.mentions,
           threads: row.threads,
+          notify: row.notify as Notify,
         },
       ]),
     );
@@ -352,6 +354,14 @@ export function createSupabaseSource(): DataSource {
             { ignoreDuplicates: true },
           )
         : await rsvps.delete().eq("meetup_id", id).eq("profile_id", profileId);
+      if (error) throw error;
+    },
+
+    async setNotify(channelId, notify) {
+      const { error } = await supabase.rpc("set_channel_notify", {
+        channel: channelId,
+        level: notify,
+      });
       if (error) throw error;
     },
 
@@ -705,6 +715,14 @@ export function createSupabaseSource(): DataSource {
                     type: "read",
                     channelId: payload.channelId,
                     lastReadAt: iso(payload.lastReadAt),
+                  });
+              })
+              .on("broadcast", { event: "notify" }, ({ payload }) => {
+                if (typeof payload?.channelId === "string")
+                  live?.onEvent({
+                    type: "notify",
+                    channelId: payload.channelId,
+                    notify: payload.notify,
                   });
               })
               .on("broadcast", { event: "thread-read" }, ({ payload }) => {

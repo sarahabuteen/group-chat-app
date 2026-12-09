@@ -6,6 +6,7 @@ import type {
   Channel,
   DataSource,
   Meetup,
+  Notify,
   LiveHandlers,
   Message,
   Snapshot,
@@ -22,6 +23,8 @@ export function createGuestSource(): DataSource {
   let data: GuestData | null = null;
   const messages: Message[] = [];
   const lastReadAt: Record<string, string> = {};
+  // The guest's own notification settings, kept for this tab.
+  const notify: Record<string, Notify> = {};
   // Threads the guest has read here, by parent message.
   const threadReads: Record<string, string> = {};
   // The channels and DMs, with any DMs the guest has started here.
@@ -90,6 +93,7 @@ export function createGuestSource(): DataSource {
             count: unread.length,
             mentions: unread.filter((m) => m.body.includes(`<@${me}>`)).length,
             threads: threads.filter((thread) => thread.unread > 0).length,
+            notify: notify[channel.id] ?? "all",
           },
         ];
       }),
@@ -218,6 +222,10 @@ export function createGuestSource(): DataSource {
 
     async setRsvp({ id }, going, profileId) {
       rsvp(id, profileId, going);
+    },
+
+    async setNotify(channelId, level) {
+      notify[channelId] = level;
     },
 
     async markThreadRead(parentId, at) {
