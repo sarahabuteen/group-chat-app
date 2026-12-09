@@ -12,6 +12,7 @@ import { useBasePath, useChat, useIsGuest } from "./chat-provider";
 import { Composer } from "./composer";
 import { ConnectionBar } from "./connection-bar";
 import { MeetupRow } from "./meetup-row";
+import { PresenceMark } from "./presence";
 import { MessageList } from "./message-list";
 import { ThreadPanel } from "./thread";
 import { TypingLine } from "./typing-line";
@@ -32,6 +33,12 @@ export function Conversation({
   );
   const openChannel = useChat((state) => state.openChannel);
   // In a DM, the other person: the conversation goes by their name.
+  const status = useChat(
+    (state) =>
+      state.presence[
+        channel?.memberIds.find((id) => id !== state.me?.id) ?? ""
+      ] ?? "offline",
+  );
   const other = useChat((state) =>
     channel?.isDm
       ? state.profiles[
@@ -106,11 +113,19 @@ export function Conversation({
             {channel.isDm ? (
               <>
                 {other && (
-                  <Avatar
-                    seed={other.avatarSeed}
-                    url={other.avatarUrl}
-                    className="h-[1em] w-[1em] shrink-0 rounded-xs"
-                  />
+                  <span className="relative flex shrink-0">
+                    <Avatar
+                      seed={other.avatarSeed}
+                      url={other.avatarUrl}
+                      className="h-[1em] w-[1em] rounded-xs"
+                    />
+                    <span className="max-tablet:hidden">
+                      <PresenceMark presence={status} on="ground" />
+                    </span>
+                    <span className="tablet:hidden">
+                      <PresenceMark presence={status} />
+                    </span>
+                  </span>
                 )}
                 <span className="sr-only">Direct message with</span>
                 <span className="truncate">{person}</span>
@@ -127,6 +142,12 @@ export function Conversation({
               </>
             )}
           </h1>
+          {/* Written out: on the ground, the mark alone is too faint. */}
+          {channel.isDm && other && (
+            <p className="shrink-0 text-sm text-on-club capitalize tablet:text-ink-2">
+              {status}
+            </p>
+          )}
           {channel.topic && (
             <p className="hidden min-w-0 flex-1 truncate text-sm text-ink-2 desktop:block">
               {channel.topic}

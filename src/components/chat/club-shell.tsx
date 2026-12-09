@@ -11,10 +11,11 @@ import {
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { UsualsMark } from "@/components/usuals-mark";
-import type { Club, Presence } from "@/lib/chat/types";
+import type { Club } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
 import { useBasePath, useChat, useIsGuest } from "./chat-provider";
 import { Crest } from "./crest";
+import { PresenceMark } from "./presence";
 import { openQuickSwitcher } from "./quick-switcher";
 import { useNow } from "./use-now";
 
@@ -201,6 +202,9 @@ function ChannelList({
 }) {
   const basePath = useBasePath();
   const me = useChat((state) => state.me);
+  const myPresence = useChat(
+    (state) => state.presence[state.me?.id ?? ""] ?? "offline",
+  );
   const guest = useIsGuest();
   const allChannels = useChat((state) => state.channels);
   const unread = useChat((state) => state.unread);
@@ -353,7 +357,16 @@ function ChannelList({
 
       {me && (
         <footer className="flex items-center gap-3 border-t border-club-active px-4 py-3">
-          <Avatar seed={me.avatarSeed} url={me.avatarUrl} className="h-8 w-8" />
+          {/* How you look to everyone else right now. */}
+          <span className="relative shrink-0" data-presence={myPresence}>
+            <Avatar
+              seed={me.avatarSeed}
+              url={me.avatarUrl}
+              className="h-8 w-8"
+            />
+            <PresenceMark presence={myPresence} />
+            <span className="sr-only">You&apos;re {myPresence}.</span>
+          </span>
           {guest ? (
             <>
               {/* Always on screen: this is a guest view, and it isn't kept. */}
@@ -588,21 +601,5 @@ function MemberList({ club }: { club: Club }) {
         })}
       </ul>
     </>
-  );
-}
-
-// A filled dot for online, a ring for away, nothing for offline, each edged
-// in the color behind it.
-function PresenceMark({ presence }: { presence: Presence }) {
-  if (presence === "offline") return null;
-  return (
-    <span
-      aria-hidden="true"
-      className={`absolute -right-1 -bottom-1 h-2.5 w-2.5 rounded-full ring-2 ring-club ${
-        presence === "online"
-          ? "bg-presence"
-          : "border-2 border-presence bg-club"
-      }`}
-    />
   );
 }

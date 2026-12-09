@@ -447,7 +447,7 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 
 **Sheets (phones).** A short grab handle in `rule-strong`, and actions as full-width rows at least 2.75rem tall.
 
-**Presence.** Three shapes, so color is never the only difference: a filled dot on the corner of the avatar for online, a ring for away, and no mark for offline. The dot and ring are edged in the color behind them. On the club color and the shell they're `presence` (3:1 or more). On `ground` and `card`, `presence` is under 2:1, so draw the away ring in `ink-3` and don't rely on the dot alone: group people under "Online" (including away) and "Offline", or label the state.
+**Presence.** Three shapes, so color is never the only difference: a filled dot on the corner of the avatar for online, a ring for away, and no mark for offline. The dot and ring are edged in the color behind them. On the club color and the shell they're `presence` (3:1 or more). On `ground` and `card`, `presence` is under 2:1, so draw the away ring in `ink-3` and don't rely on the dot alone: group people under "Online" (including away) and "Offline", or label the state. A DM's header and a channel's member list sit on `ground`, so both write the state out ("Online", "Away", "Offline") in `text-sm` `ink-2` beside the mark. Your own row at the foot of the channel list carries your own mark, so you can see how you look to everyone else.
 
 **Icons.** Lucide, or Phosphor or Tabler at the same settings: round joins, a 1.75px stroke, 20px for actions and navigation, 18px in buttons, 16px inline. Crests use the same style at a heavier 2.25px stroke.
 

@@ -299,6 +299,11 @@ export function createGuestSource(): DataSource {
 
       for (const [profileId, presence] of Object.entries(data.presence))
         live.onEvent({ type: "presence", profileId, presence });
+      live.onEvent({
+        type: "presence",
+        profileId: data.me.id,
+        presence: "online",
+      });
       live.onConnection("connected");
 
       const timers = data.script.map(({ at, event }) =>
@@ -326,6 +331,16 @@ export function createGuestSource(): DataSource {
     },
 
     // There's nobody to tell.
+    // Nobody else sees a guest, but they see themselves.
+    setAway(away) {
+      if (data)
+        live?.onEvent({
+          type: "presence",
+          profileId: data.me.id,
+          presence: away ? "away" : "online",
+        });
+    },
+
     sendTyping() {},
   };
 }

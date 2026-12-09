@@ -124,6 +124,8 @@ export type ChatState = {
   ): Promise<void>;
   // Call as the person types; pass false when they stop or clear the field.
   setTyping(channelId: string, typing: boolean, parentId?: string | null): void;
+  // You've stopped using the app for a while, or you're back.
+  setAway(away: boolean): void;
   // The one way in for anything live: a real-time event, the guest script,
   // or the server's answer to your own send.
   applyEvent(event: ChatEvent): void;
@@ -328,12 +330,9 @@ export function createChatStore(source: DataSource) {
         onEvent: (event) => get().applyEvent(event),
         onConnection: (connection) => {
           const was = get().connection;
-          // Nobody is known to be around while we can't hear them.
-          set(
-            connection === "offline"
-              ? { connection, presence: {} }
-              : { connection },
-          );
+          // Presence is the source's to keep right through a drop: it
+          // gives everyone a grace period, then reports them gone.
+          set({ connection });
           if (connection === "connected" && was !== "connected") catchUp();
         },
       });
@@ -614,6 +613,8 @@ export function createChatStore(source: DataSource) {
           .markThreadRead(parentId, newest.createdAt)
           .then(refreshUnreadSoon, () => {});
       },
+
+      setAway: (away) => source.setAway(away),
 
       setTyping(channelId, typing, parentId = null) {
         const me = get().me;

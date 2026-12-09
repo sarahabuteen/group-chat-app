@@ -11,6 +11,7 @@ import type {
   LiveHandlers,
   Meetup,
   Message,
+  Presence,
   Profile,
   Unread,
 } from "./types";
@@ -57,6 +58,10 @@ function unwrap<T>(result: { data: T | null; error: unknown }): T {
 
 // The members' source. Every read and write goes through row-level
 // security, so it only ever returns what this person is allowed to see.
+// How long someone can be out of sight before they're called offline: long
+// enough for a dropped connection to come back.
+const OFFLINE_GRACE = 30_000;
+
 export function createSupabaseSource(): DataSource {
   const supabase = createClient();
 
@@ -95,8 +100,12 @@ export function createSupabaseSource(): DataSource {
   type Topic = ReturnType<typeof supabase.channel>;
   const topics = new Map<string, Topic>();
   const joined = new Map<string, boolean>();
-  // Who each club's topic last said was online.
-  const online = new Map<string, Set<string>>();
+  // Who each club's topic last said was around, and how.
+  const online = new Map<string, Map<string, Presence>>();
+  // People who've dropped out of sight, on their way to offline.
+  const leaving = new Map<string, ReturnType<typeof setTimeout>>();
+  // Whether this person has gone quiet: sent with their presence.
+  let away = false;
   let live: LiveHandlers | null = null;
   let closed = true;
   let listening = false;
@@ -116,8 +125,36 @@ export function createSupabaseSource(): DataSource {
           : "connecting";
     live?.onConnection(connection);
   };
+  // Passes on someone's presence. Offline waits out a grace period first,
+  // so a reconnect (theirs or ours) doesn't flash anyone offline; being
+  // seen again in that time calls it off.
+  const report = (profileId: string, presence: Presence) => {
+    clearTimeout(leaving.get(profileId));
+    leaving.delete(profileId);
+    if (presence !== "offline") {
+      live?.onEvent({ type: "presence", profileId, presence });
+      return;
+    }
+    leaving.set(
+      profileId,
+      setTimeout(() => {
+        leaving.delete(profileId);
+        // Still around in another club.
+        for (const seen of online.values()) if (seen.has(profileId)) return;
+        live?.onEvent({ type: "presence", profileId, presence: "offline" });
+      }, OFFLINE_GRACE),
+    );
+  };
+  // A topic we can't hear any more: everyone on it is unknown, and offline
+  // unless they're heard from again in time.
+  const lost = (seen: Map<string, Presence> | undefined) => {
+    if (!seen) return;
+    const ids = [...seen.keys()];
+    seen.clear();
+    for (const id of ids) report(id, "offline");
+  };
   const wentOffline = () => {
-    online.forEach((seen) => seen.clear());
+    online.forEach(lost);
     publish();
   };
 
@@ -591,9 +628,8 @@ export function createSupabaseSource(): DataSource {
             // joining for the first time is only "connecting".
             dropped = status !== "SUBSCRIBED";
             if (status === "SUBSCRIBED") onJoined?.();
-            // The store forgets presence when the connection drops, so
-            // the next sync has to report everyone again.
-            else online.get(key)?.clear();
+            // Whoever's still there is reported again by the next sync.
+            else lost(online.get(key));
             publish();
           });
         };
@@ -687,7 +723,7 @@ export function createSupabaseSource(): DataSource {
         for (const club of snapshot.clubs) {
           const key = `club:${club.id}`;
           if (topics.has(key)) continue;
-          const seen = new Set<string>();
+          const seen = new Map<string, Presence>();
           online.set(key, seen);
           const topic = supabase
             .channel(key, {
@@ -697,25 +733,26 @@ export function createSupabaseSource(): DataSource {
               live?.onEvent({ type: "changed" }),
             )
             .on("presence", { event: "sync" }, () => {
-              const now = new Set(Object.keys(topic.presenceState()));
-              for (const id of now)
-                if (!seen.has(id))
-                  live?.onEvent({
-                    type: "presence",
-                    profileId: id,
-                    presence: "online",
-                  });
-              for (const id of seen)
-                if (!now.has(id))
-                  live?.onEvent({
-                    type: "presence",
-                    profileId: id,
-                    presence: "offline",
-                  });
-              seen.clear();
-              now.forEach((id) => seen.add(id));
+              // Someone is online if any of their tabs is in use, and
+              // away if every one has gone quiet.
+              const now = new Map<string, Presence>();
+              for (const [id, tabs] of Object.entries(
+                topic.presenceState<{ away?: boolean }>(),
+              ))
+                now.set(
+                  id,
+                  tabs.some((tab) => tab.away !== true) ? "online" : "away",
+                );
+              for (const [id, presence] of now)
+                if (seen.get(id) !== presence) report(id, presence);
+              for (const id of [...seen.keys()])
+                if (!now.has(id)) {
+                  seen.delete(id);
+                  report(id, "offline");
+                }
+              now.forEach((presence, id) => seen.set(id, presence));
             });
-          join(key, topic, () => void topic.track({}));
+          join(key, topic, () => void topic.track({ away }));
         }
 
         publish();
@@ -734,7 +771,16 @@ export function createSupabaseSource(): DataSource {
         topics.clear();
         joined.clear();
         online.clear();
+        leaving.forEach(clearTimeout);
+        leaving.clear();
       };
+    },
+
+    setAway(next) {
+      if (away === next) return;
+      away = next;
+      for (const key of online.keys())
+        if (joined.get(key)) void topics.get(key)?.track({ away });
     },
 
     sendTyping(channelId, profileId, typing, parentId) {

@@ -289,6 +289,9 @@ export type DataSource = {
   // stop them. Called again with a newer snapshot, it moves to that one,
   // keeping what's still wanted.
   connect(snapshot: Snapshot, handlers: LiveHandlers): () => void;
+  // Tells everyone this person has stopped using the app for a while, or
+  // is back.
+  setAway(away: boolean): void;
   // Tells the others in a channel that this person is typing, or stopped,
   // in the channel itself or in one of its threads.
   sendTyping(
