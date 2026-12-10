@@ -104,7 +104,7 @@ export function MessagePhoto({
         {url && !failed && (
           // eslint-disable-next-line @next/next/no-img-element -- a signed or in-memory address the image optimizer can't fetch
           <img
-            src={url}
+            src={photo.small ?? url}
             alt=""
             width={photo.width}
             height={photo.height}

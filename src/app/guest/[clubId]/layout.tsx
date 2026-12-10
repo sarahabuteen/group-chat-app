@@ -4,6 +4,8 @@ import { ClubShell } from "@/components/chat/club-shell";
 // validate for instant navigation until that data is there.
 export const instant = false;
 
-export default function ClubLayout({ children }: LayoutProps<"/guest/[clubId]">) {
+export default function ClubLayout({
+  children,
+}: LayoutProps<"/guest/[clubId]">) {
   return <ClubShell>{children}</ClubShell>;
 }
