@@ -87,6 +87,8 @@ export type Message = {
   // Grouped by emoji, in the order each was first used.
   reactions: Reaction[];
   photo: Photo | null;
+  // What its first link leads to, once the server has fetched the page.
+  linkPreview: LinkPreview | null;
   // Only on the sender's screen, and never stored.
   status?: "sending" | "failed";
 };
@@ -123,6 +125,18 @@ export type Photo = PhotoRef & {
   height: number;
   // The sender's description. Empty if they didn't write one.
   alt: string;
+};
+
+// What a page says about itself, fetched by the server after the message
+// was sent. Only the title is certain.
+export type LinkPreview = {
+  // The link as it was posted: where the card goes.
+  url: string;
+  title: string;
+  description: string | null;
+  siteName: string | null;
+  // On the page's own server, and https. Its size if the page gave one.
+  image: { url: string; width: number | null; height: number | null } | null;
 };
 
 // Where a photo is. A member's is a file in private storage (`path`),
@@ -204,6 +218,13 @@ export type ChatEvent =
       emoji: string;
       profileId: string;
       on: boolean;
+    }
+  // The server fetched the page a message links to.
+  | {
+      type: "preview";
+      channelId: string;
+      messageId: string;
+      preview: LinkPreview;
     }
   // This person changed a channel's notification setting, here or on
   // another device.

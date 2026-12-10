@@ -549,6 +549,7 @@ export function createChatStore(source: DataSource) {
           editedAt: null,
           reactions: [],
           photo,
+          linkPreview: null,
           status: "sending",
         };
         lastTypingSent = 0;
@@ -807,6 +808,23 @@ export function createChatStore(source: DataSource) {
                 ...state.messages,
                 [channelId]: list.map((m) =>
                   m === message ? { ...m, reactions } : m,
+                ),
+              },
+            };
+          });
+          return;
+        }
+
+        if (event.type === "preview") {
+          const { channelId, messageId, preview } = event;
+          set((state) => {
+            const list = state.messages[channelId];
+            if (!list?.some((m) => m.id === messageId)) return state;
+            return {
+              messages: {
+                ...state.messages,
+                [channelId]: list.map((m) =>
+                  m.id === messageId ? { ...m, linkPreview: preview } : m,
                 ),
               },
             };

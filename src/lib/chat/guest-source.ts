@@ -311,6 +311,9 @@ export function createGuestSource(): DataSource {
         editedAt: null,
         reactions: [],
         photo,
+        // A guest's links stay links: nothing a guest types reaches the
+        // server, so there's no page for it to fetch.
+        linkPreview: null,
       };
       messages.push(message);
       return message;

@@ -23,6 +23,7 @@ import {
   Reactions,
   type Acting,
 } from "./message-actions";
+import { LinkPreviewCard } from "./link-preview";
 import { MessagePhoto } from "./photo";
 import { MessageBody } from "./message-body";
 import { summarizeThreads, type ThreadSummary } from "@/lib/chat/threads";
@@ -428,6 +429,9 @@ export function MessageRow({
               fallbackAlt={`Photo from ${name}`}
               tabbable={tabStop}
             />
+          )}
+          {message.linkPreview && (
+            <LinkPreviewCard preview={message.linkPreview} tabbable={tabStop} />
           )}
           {confirmed && (
             <Reactions

@@ -1,4 +1,5 @@
 import sample from "../../../data/sample-clubs.json";
+import { toLinkPreview } from "@/lib/chat/links";
 import script from "../../../data/guest-script.json";
 import type {
   Channel,
@@ -29,6 +30,7 @@ type RawMessage = {
   createdAt: string;
   editedAt?: string | null;
   reactions?: { emoji: string; userIds: string[] }[];
+  linkPreview?: unknown;
   attachments?: {
     type: string;
     url: string;
@@ -119,6 +121,7 @@ export function buildGuestData(): GuestData {
         }))
         .filter((r) => r.profileIds.length > 0),
       photo: toPhoto(m.attachments),
+      linkPreview: toLinkPreview(m.linkPreview),
     }));
   // Where each message is, to place a scripted reaction.
   const channelOf = new Map(messages.map((m) => [m.id, m.channelId]));
@@ -308,6 +311,7 @@ function toScriptEvent(
             editedAt: null,
             reactions: [],
             photo: toPhoto(e.message.attachments),
+            linkPreview: toLinkPreview(e.message.linkPreview),
           },
         },
       },

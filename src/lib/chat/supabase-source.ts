@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { firstLink, toLinkPreview } from "./links";
 import type { Tables } from "@/lib/supabase/database.types";
 import { groupReactions } from "./reactions";
 import { TYPING_SECONDS } from "./store";
@@ -66,7 +67,21 @@ const toMessage = (
           alt: row.photo_alt ?? "",
         }
       : null,
+  linkPreview: toLinkPreview(row.link_preview),
 });
+
+// Asks the server to fetch the page a message links to. Nothing waits on
+// it: the preview arrives like any other change to the channel, and a
+// message without one is still a message.
+function askForPreview(message: Message) {
+  if (message.linkPreview || !firstLink(message.body)) return;
+  void fetch("/api/previews", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ messageId: message.id }),
+    keepalive: true,
+  }).catch(() => {});
+}
 
 function unwrap<T>(result: { data: T | null; error: unknown }): T {
   if (result.error || result.data === null)
@@ -673,7 +688,9 @@ export function createSupabaseSource(): DataSource {
           ),
         );
       }
-      return toMessage(unwrap({ data, error }));
+      const message = toMessage(unwrap({ data, error }));
+      askForPreview(message);
+      return message;
     },
 
     // One private topic per channel ('channel:<id>') carries its messages,
@@ -741,6 +758,17 @@ export function createSupabaseSource(): DataSource {
                   live?.onEvent({
                     type: "message",
                     message: toMessage(payload.record),
+                  });
+              })
+              // The only change made to a sent message: its link's preview.
+              .on("broadcast", { event: "UPDATE" }, ({ payload }) => {
+                const preview = toLinkPreview(payload?.record?.link_preview);
+                if (payload?.record?.id && preview)
+                  live?.onEvent({
+                    type: "preview",
+                    channelId: channel.id,
+                    messageId: payload.record.id,
+                    preview,
                   });
               })
               .on("broadcast", { event: "rsvp" }, ({ payload }) => {
