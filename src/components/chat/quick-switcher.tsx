@@ -1,15 +1,9 @@
 "use client";
 
+import { clubTheme } from "./club-style";
 import { Hash, Lock, Search } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { badges } from "@/lib/chat/notify";
 import type { Club } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
@@ -297,13 +291,7 @@ function Mark({ item }: { item: Item }) {
   if (item.kind === "club")
     return (
       <span
-        data-club={item.club.colors.pair}
-        style={
-          {
-            "--club": item.club.colors.club,
-            "--accent": item.club.colors.accent,
-          } as CSSProperties
-        }
+        {...clubTheme(item.club.colors)}
         className="flex h-6 w-6 shrink-0 items-center justify-center rounded-xs bg-club text-accent"
       >
         <Crest crest={item.club.crest} size={14} />

@@ -16,6 +16,10 @@ A real-time messaging app for clubs of friends, with channels, threads, reaction
 
 <!-- Brief description of your implementation. What did you build? What's the experience like? -->
 
+Usuals is group chat built around the thing a club does, which is meet. Each club has its own colors and crest, public and private channels, direct messages, and a next meet-up pinned to the top of its channel with a one-tap RSVP. Messages, reactions, typing, presence and RSVPs arrive live. Replies collect in threads beside the channel, unread counts and mentions follow you across clubs, and each channel can be turned down to mentions only or muted. Members can share photos, see what a link is before opening it, and search every message they're allowed to see.
+
+A visitor can try all of it without an account: the guest URL opens a run club 45 minutes before its Thursday run, with three other clubs to switch to, and a scripted two and a half minutes of people arriving, typing, replying and reacting. Nothing a guest does leaves their tab.
+
 ### Tech Stack
 
 <!-- List your technology choices -->
@@ -30,7 +34,7 @@ A real-time messaging app for clubs of friends, with channels, threads, reaction
 | File Storage | Supabase Storage |
 | Hosting | Vercel |
 | Styling | Tailwind CSS v4 on the tokens in `starter/tokens.css` |
-| Other | |
+| Other | zustand (the chat's one store), lucide-react (icons), DiceBear (generated avatars, drawn on the server), ipaddr.js (checking addresses before fetching a link) |
 
 ---
 
@@ -92,6 +96,8 @@ The setting only changes badges. Messages still arrive, and the "new" line still
 
 <!-- Did you keep the DESIGN.md you started with, adapt it, or replace it? What did you change, and why? -->
 
+I kept the `DESIGN.md` I started with and added to it. Its tokens, type scale and club color pairs are unchanged, and the code uses them through `starter/tokens.css` and `starter/tailwind.css` only. What it left open, I designed on the same system and wrote back into it as I went: forms and dialogs, the emoji picker, thread summaries and the thread panel, the meet-up sheet and form, the notification control, search results, the photo viewer and composer preview, link preview cards, the landing page, and the guest banner's exact measurements.
+
 ### Other Design Choices
 
 <!-- Document any other significant design decisions: the meet-up, the composer, message actions on phones, presence, the landing page, the guest experience. -->
@@ -119,6 +125,7 @@ The setting only changes badges. Messages still arrive, and the "new" line still
 - **The landing page:** one server-rendered page with no client code of its own. The picture of the app in the hero is drawn in HTML with the same tokens as the real thing, not a screenshot, so there is nothing to download before the first screen and it can't go out of date in a different way from the app. "Try as guest" is the primary action and goes straight to `/guest`.
 - **Guest mode:** the whole script plays (everything but the agent's part), on a clock that only runs while the tab is showing, so a guest who looks away comes back to where they left it. A strip above the app says it's a guest view and that nothing is saved, on every screen size; it never interrupts.
 - **Performance:** generated avatars are drawn by the server (`/avatars/<seed>`, cached for good) instead of in the browser, which took DiceBear's 117 KB (compressed) and its drawing time off every page. The sample photos are asked for at the size a message shows them, and the guest page starts fetching its data and the photo a guest lands on before the app's code arrives. Lighthouse on a local production build (mobile): landing 98 / 100 / 100, guest 89 / 100 / 100 for performance, accessibility and best practices. The deployed numbers are the ones that count.
+- **Keeping the link alive:** Supabase pauses a free project after a week without activity. A Vercel cron calls `/api/ping` once a day with a secret; the route runs a real query (it clears link preview cache entries older than 30 days), so the database counts it as activity. Nothing else in the stack sleeps: there is no separate real-time server.
 - **Message actions without hover:** with a mouse, a small bar floats over the message under the pointer. With a keyboard, Tab from a message reaches the same bar, and Enter opens the message's actions. On a touch screen, press and hold opens them as a bottom sheet: quick reactions, who reacted, and copy. Scrolling or drifting cancels the press, so it never opens by accident.
 - **Privacy:** how a private channel stays private in the database, the API, search, mentions, unread counts and real-time subscriptions
 - **Read state and unread counts:**
@@ -183,13 +190,20 @@ The setting only changes badges. Messages still arrive, and the "new" line still
 
 <!-- Which differentiator(s) did you pick from the spec? -->
 
-**1. [Differentiator Name]**
+**1. Club Themes & Dark Mode**
 
 **Why I chose this:**
 
-**How it enhances the product:**
+**How it enhances the product:** A club's colors are how you know where you are, so a club should be able to wear its own. An owner can pick any two colors, and the app won't let a choice make the club hard to read for anyone in it. Dark mode works for every club, curated or custom.
 
 **Implementation highlights:**
+
+- **One derivation, two places.** Every club token is derived from two colors in CSS (`starter/tokens.css`). `src/lib/chat/theme.ts` does the same derivation in JavaScript (sRGB to OKLCH and back), so it can measure WCAG contrast for every place the two colors carry text or mark a control: 9 pairings in light, and the 4 that differ in dark.
+- **Failing colors are explained, then fixed.** Each failure says what it is ("White text on the main color: 1.2:1, and it needs 4.5:1"), and what to change. "Use the nearest colors that work" keeps each hue and moves its lightness the shortest distance to a pass. Saving is blocked until everything passes.
+- **Live preview in both modes.** The editor shows the channel list, the meet-up, a message and a button in light and dark side by side, by setting every token on the preview itself.
+- **Checked again on display.** The database only checks a custom color is well-formed hex (`set_club_colors`, owner only). Whatever is stored goes through the same check when shown, so a pair saved some other way still renders readable.
+- **No flash.** A small inline script sets `data-theme` on `<html>` before the first paint, from the choice remembered on the device or else the system setting, and follows the system as it changes. Club colors come with the club data as inline custom properties, so switching clubs re-themes in the same frame.
+- **Guests can try it.** The palette button in a club's header opens the editor in guest mode; the theme applies in that tab only.
 
 **What I learned:**
 
@@ -256,6 +270,16 @@ Rate your implementation honestly. This self-awareness is part of the portfolio 
 
 <!-- What doesn't work perfectly? What's missing? What would you add in a v2? -->
 
+- **Messages can't be edited or deleted** once sent (a Stretch feature). Neither can a photo be removed from a sent message.
+- **One photo per message**, and no other kinds of file.
+- **A deleted channel's photos stay in storage.** The rows go; the files aren't cleaned up yet.
+- **Link previews need the server's secret key.** Without `SUPABASE_SECRET_KEY` every link stays a plain link. A guest's links are always plain. Preview images load from the page's own server, so that server sees a visit.
+- **Search finds messages that mention a person by name, not messages a person wrote,** and doesn't search channel names inside mentions.
+- **Direct messages have no notification setting,** and there are no quiet hours.
+- **No push or email notifications:** unread counts and badges only, while the app is open.
+- **Light mode only.** The tokens include a dark starting point that isn't switched on.
+- **The database ping runs once a day** (Vercel's free cron), which is enough to stop Supabase pausing but tells me nothing in between.
+
 ---
 
 ## Running Locally
@@ -263,14 +287,17 @@ Rate your implementation honestly. This self-awareness is part of the portfolio 
 ```bash
 # Clone the repo
 git clone https://github.com/sarahabuteen/group-chat-app.git
-cd usuals
+cd group-chat-app
 
 # Install dependencies
 npm install
 
 # Set up environment variables
-cp .env.example .env
+cp .env.example .env.local
 # Fill in your credentials
+
+# Create the database (once): link your Supabase project, then
+npx supabase db push --remote
 
 # Run the development server
 npm run dev
@@ -288,7 +315,12 @@ In the Supabase dashboard, under Authentication:
 
 | Variable | Description |
 |----------|------------|
-| | |
+| `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project's URL. Public. |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Its publishable key. Public by design: row-level security protects the data. |
+| `SUPABASE_SECRET_KEY` | Its secret key. Server only, never in the browser. Used to save link previews and for the daily ping; without it, links stay plain links. |
+| `CRON_SECRET` | Any long random string. Vercel sends it with the daily ping (`vercel.json`), so nobody else can call `/api/ping`. |
+
+Set all four in Vercel's project settings too.
 
 ---
 

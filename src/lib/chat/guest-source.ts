@@ -4,6 +4,7 @@ import { summarizeThreads } from "./threads";
 import { searchLocally } from "./search";
 import { PAGE_SIZE } from "./types";
 import type {
+  Club,
   Channel,
   DataSource,
   Meetup,
@@ -48,11 +49,16 @@ export function createGuestSource(): DataSource {
     );
   }
 
+  // The themes this guest has tried, by club.
+  const themes: Record<string, Club["colors"]> = {};
+
   async function snapshot(loaded: GuestData): Promise<Snapshot> {
     return {
       me: loaded.me,
       profiles: loaded.profiles,
-      clubs: loaded.clubs,
+      clubs: loaded.clubs.map((club) =>
+        themes[club.id] ? { ...club, colors: themes[club.id] } : club,
+      ),
       // With each one's newest message as it stands now.
       channels: channels.map((channel) => ({
         ...channel,
@@ -294,6 +300,11 @@ export function createGuestSource(): DataSource {
     joinClub: membersOnly,
     leaveClub: membersOnly,
     updateClub: membersOnly,
+    // Trying a theme is the one club change a guest can make. It lasts as
+    // long as the tab does.
+    async setClubColors(clubId, colors) {
+      themes[clubId] = colors;
+    },
     deleteClub: membersOnly,
 
     async sendMessage(

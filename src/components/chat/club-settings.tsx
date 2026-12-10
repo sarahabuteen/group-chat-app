@@ -4,7 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useId, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { ClubForm } from "./club-form";
 import { useBasePath, useChat } from "./chat-provider";
 import { ConfirmButton } from "./confirm-dialog";
@@ -92,6 +92,7 @@ export function ClubSettings({
                   crest: club.crest,
                   pair: club.colors.pair,
                 }}
+                colors={false}
                 submitLabel="Save changes"
                 pendingLabel="Saving…"
                 onSubmit={async (draft) => {
@@ -103,6 +104,22 @@ export function ClubSettings({
               <p role="status" className="text-sm text-ink-2">
                 {saved && "Saved."}
               </p>
+            </section>
+          )}
+
+          {owner && (
+            <section className="flex flex-col items-start gap-3">
+              <h2 className="text-base-strong text-ink">Theme</h2>
+              <p className="text-sm text-ink-2">
+                The club&apos;s two colors: one of the ready-made pairs, or any
+                two of your own.
+              </p>
+              <Link
+                href={`${basePath}/${clubId}/theme`}
+                className={buttonClass("secondary")}
+              >
+                Edit theme
+              </Link>
             </section>
           )}
 

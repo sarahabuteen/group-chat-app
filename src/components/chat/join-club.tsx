@@ -1,8 +1,9 @@
 "use client";
 
+import { clubTheme } from "./club-style";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use, useEffect, useState, type CSSProperties } from "react";
+import { use, useEffect, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import type { Invite } from "@/lib/chat/types";
 import { useBasePath, useChat } from "./chat-provider";
@@ -66,13 +67,7 @@ export function JoinClub({ params }: { params: Promise<{ code: string }> }) {
             You&apos;re invited
           </h1>
           <div
-            data-club={invite.club.colors.pair}
-            style={
-              {
-                "--club": invite.club.colors.club,
-                "--accent": invite.club.colors.accent,
-              } as CSSProperties
-            }
+            {...clubTheme(invite.club.colors)}
             className="flex items-center gap-3 rounded-lg bg-club p-4 text-on-club-muted"
           >
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-accent text-club">

@@ -291,7 +291,9 @@ export function MessageList({
           type="button"
           onClick={jumpToLatest}
           className={`absolute bottom-3 left-1/2 z-10 flex h-11 -translate-x-1/2 items-center gap-1.5 rounded-full px-3.5 text-sm-strong whitespace-nowrap shadow-md outline-offset-2 outline-club-ink focus-visible:outline-2 tablet:h-[2.125rem] ${
-            unread > 0 ? "bg-accent text-on-accent" : "bg-club text-on-club"
+            unread > 0
+              ? "bg-accent text-on-accent"
+              : "bg-club text-on-club dark:border dark:border-club-ink"
           }`}
         >
           <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />

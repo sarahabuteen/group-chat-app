@@ -591,6 +591,15 @@ export type Database = {
         Args: { channel: string; level: string };
         Returns: undefined;
       };
+      set_club_colors: {
+        Args: {
+          accent_color?: string;
+          club: string;
+          club_color?: string;
+          color_pair: string;
+        };
+        Returns: undefined;
+      };
       unread_counts: {
         Args: Record<PropertyKey, never>;
         Returns: {
