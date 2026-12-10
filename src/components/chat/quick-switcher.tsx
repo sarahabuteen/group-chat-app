@@ -10,6 +10,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
+import { badges } from "@/lib/chat/notify";
 import type { Club } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
 import { useBasePath, useChat } from "./chat-provider";
@@ -101,7 +102,7 @@ export function QuickSwitcher() {
               key: channel.id,
               href: `${basePath}/${club.id}/${channel.id}`,
               club,
-              unread: unread[channel.id]?.count ?? 0,
+              unread: badges(unread[channel.id]).count,
             };
             if (!channel.isDm)
               return [

@@ -13,6 +13,8 @@ import type {
   Meetup,
   MeetupDraft,
   Message,
+  Notify,
+  Photo,
   Page,
   Presence,
   Profile,
@@ -108,9 +110,20 @@ export type ChatState = {
     channelId: string,
     body: string,
     parentId?: string | null,
+    photo?: Photo | null,
   ): Promise<void>;
   // Call while a thread is open and on screen: everything in it is read.
   readThread(channelId: string, parentId: string): void;
+  // Changes what a channel raises a badge for. Shows at once, and is undone
+  // if the source refuses it.
+  setNotify(channelId: string, notify: Notify): Promise<void>;
+  // Searches a club's messages. Results aren't kept here: they belong to
+  // the search that asked.
+  search(clubId: string, query: string): Promise<Message[]>;
+  // Photos go to the source as they are: nothing of an upload is kept here.
+  uploadPhoto: DataSource["uploadPhoto"];
+  removePhoto: DataSource["removePhoto"];
+  photoUrl: DataSource["photoUrl"];
   // For a message that failed to send: try it again, or drop it. A retry
   // keeps the message's client id, so it can only ever arrive once.
   retryMessage(channelId: string, clientId: string): Promise<void>;
@@ -178,6 +191,7 @@ export function createChatStore(source: DataSource) {
             body: sending.body,
             clientId: sending.clientId,
             parentId: sending.parentId,
+            photo: sending.photo,
           },
           me.id,
         );
@@ -519,7 +533,7 @@ export function createChatStore(source: DataSource) {
         }
       },
 
-      async sendMessage(channelId, body, parentId = null) {
+      async sendMessage(channelId, body, parentId = null, photo = null) {
         const me = get().me;
         if (!me) return;
 
@@ -534,6 +548,8 @@ export function createChatStore(source: DataSource) {
           createdAt: new Date().toISOString(),
           editedAt: null,
           reactions: [],
+          photo,
+          linkPreview: null,
           status: "sending",
         };
         lastTypingSent = 0;
@@ -597,6 +613,24 @@ export function createChatStore(source: DataSource) {
             ),
           },
         }));
+      },
+
+      search: (clubId, query) => source.search(clubId, query),
+      uploadPhoto: (channelId, file, onProgress, signal) =>
+        source.uploadPhoto(channelId, file, onProgress, signal),
+      removePhoto: (photo) => source.removePhoto(photo),
+      photoUrl: (path) => source.photoUrl(path),
+
+      async setNotify(channelId, notify) {
+        const was = get().unread[channelId]?.notify;
+        if (!was || was === notify) return;
+        get().applyEvent({ type: "notify", channelId, notify });
+        try {
+          await source.setNotify(channelId, notify);
+        } catch (error) {
+          get().applyEvent({ type: "notify", channelId, notify: was });
+          throw error;
+        }
       },
 
       readThread(channelId, parentId) {
@@ -717,6 +751,20 @@ export function createChatStore(source: DataSource) {
           return;
         }
 
+        if (event.type === "notify") {
+          set((state) => {
+            const unread = state.unread[event.channelId];
+            if (!unread || unread.notify === event.notify) return state;
+            return {
+              unread: {
+                ...state.unread,
+                [event.channelId]: { ...unread, notify: event.notify },
+              },
+            };
+          });
+          return;
+        }
+
         if (event.type === "rsvp") {
           const { meetupId, profileId, going } = event;
           set((state) => {
@@ -760,6 +808,23 @@ export function createChatStore(source: DataSource) {
                 ...state.messages,
                 [channelId]: list.map((m) =>
                   m === message ? { ...m, reactions } : m,
+                ),
+              },
+            };
+          });
+          return;
+        }
+
+        if (event.type === "preview") {
+          const { channelId, messageId, preview } = event;
+          set((state) => {
+            const list = state.messages[channelId];
+            if (!list?.some((m) => m.id === messageId)) return state;
+            return {
+              messages: {
+                ...state.messages,
+                [channelId]: list.map((m) =>
+                  m.id === messageId ? { ...m, linkPreview: preview } : m,
                 ),
               },
             };

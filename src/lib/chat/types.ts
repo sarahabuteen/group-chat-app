@@ -86,6 +86,9 @@ export type Message = {
   editedAt: string | null;
   // Grouped by emoji, in the order each was first used.
   reactions: Reaction[];
+  photo: Photo | null;
+  // What its first link leads to, once the server has fetched the page.
+  linkPreview: LinkPreview | null;
   // Only on the sender's screen, and never stored.
   status?: "sending" | "failed";
 };
@@ -114,6 +117,33 @@ export type MeetupDraft = Pick<
   Meetup,
   "title" | "place" | "measure" | "startsAt" | "timeZone"
 >;
+
+// A photo on a message. Its size comes with it, so its space is held
+// before it loads.
+export type Photo = PhotoRef & {
+  width: number;
+  height: number;
+  // The sender's description. Empty if they didn't write one.
+  alt: string;
+};
+
+// What a page says about itself, fetched by the server after the message
+// was sent. Only the title is certain.
+export type LinkPreview = {
+  // The link as it was posted: where the card goes.
+  url: string;
+  title: string;
+  description: string | null;
+  siteName: string | null;
+  // On the page's own server, and https. Its size if the page gave one.
+  image: { url: string; width: number | null; height: number | null } | null;
+};
+
+// Where a photo is. A member's is a file in private storage (`path`),
+// shown through a short-lived address made when it's needed. A guest's
+// sample photo, and one that's just been attached, has an address already
+// (`url`).
+export type PhotoRef = { path?: string; url?: string };
 
 export type Reaction = {
   emoji: string;
@@ -145,7 +175,13 @@ export type Unread = {
   // How many of the channel's threads have replies this person hasn't
   // read. Only threads they're in count (src/lib/chat/threads.ts).
   threads: number;
+  // What this person lets the channel raise a badge for
+  // (src/lib/chat/notify.ts).
+  notify: Notify;
 };
+
+// A channel's notification setting: everything, mentions only, or muted.
+export type Notify = "all" | "mentions" | "muted";
 
 export type Snapshot = {
   me: Profile;
@@ -166,6 +202,7 @@ export type NewMessage = {
   body: string;
   clientId: string;
   parentId: string | null;
+  photo: Photo | null;
 };
 
 // Everything that arrives live. Real events and the guest script's events
@@ -182,6 +219,16 @@ export type ChatEvent =
       profileId: string;
       on: boolean;
     }
+  // The server fetched the page a message links to.
+  | {
+      type: "preview";
+      channelId: string;
+      messageId: string;
+      preview: LinkPreview;
+    }
+  // This person changed a channel's notification setting, here or on
+  // another device.
+  | { type: "notify"; channelId: string; notify: Notify }
   // Someone said they're going to a meet-up, or that they aren't after all.
   | { type: "rsvp"; meetupId: string; profileId: string; going: boolean }
   // A club or a channel, or who's in it, changed: load everything again.
@@ -250,6 +297,22 @@ export type DataSource = {
   markRead(channelId: string, lastReadAt: string): Promise<void>;
   // The same for a thread, by the message it hangs from.
   markThreadRead(parentId: string, lastReadAt: string): Promise<void>;
+  setNotify(channelId: string, notify: Notify): Promise<void>;
+  // Photos. Uploading reports how far it's got (0 to 1) and can be stopped;
+  // it goes straight to storage, never through the app's own server.
+  uploadPhoto(
+    channelId: string,
+    file: Blob,
+    onProgress: (fraction: number) => void,
+    signal: AbortSignal,
+  ): Promise<PhotoRef>;
+  // Takes back a photo that was uploaded and then not sent.
+  removePhoto(photo: PhotoRef): Promise<void>;
+  // An address a stored photo can be shown from, for the next hour or so.
+  photoUrl(path: string): Promise<string>;
+  // The newest messages in a club that contain every word of the query,
+  // from the channels this person can see. Newest first.
+  search(clubId: string, query: string): Promise<Message[]>;
   // Clubs. Each returns once the change is made; the store then loads
   // everything again. Guests can't do any of these.
   createClub(draft: ClubDraft): Promise<string>;

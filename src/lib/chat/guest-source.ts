@@ -1,11 +1,13 @@
 import type { GuestData } from "@/lib/guest/types";
 import { withReaction } from "./reactions";
 import { summarizeThreads } from "./threads";
+import { searchLocally } from "./search";
 import { PAGE_SIZE } from "./types";
 import type {
   Channel,
   DataSource,
   Meetup,
+  Notify,
   LiveHandlers,
   Message,
   Snapshot,
@@ -22,6 +24,8 @@ export function createGuestSource(): DataSource {
   let data: GuestData | null = null;
   const messages: Message[] = [];
   const lastReadAt: Record<string, string> = {};
+  // The guest's own notification settings, kept for this tab.
+  const notify: Record<string, Notify> = {};
   // Threads the guest has read here, by parent message.
   const threadReads: Record<string, string> = {};
   // The channels and DMs, with any DMs the guest has started here.
@@ -90,6 +94,7 @@ export function createGuestSource(): DataSource {
             count: unread.length,
             mentions: unread.filter((m) => m.body.includes(`<@${me}>`)).length,
             threads: threads.filter((thread) => thread.unread > 0).length,
+            notify: notify[channel.id] ?? "all",
           },
         ];
       }),
@@ -220,6 +225,35 @@ export function createGuestSource(): DataSource {
       rsvp(id, profileId, going);
     },
 
+    // A guest's photo never leaves the tab: it's shown from memory.
+    async uploadPhoto(_channelId, file, onProgress) {
+      onProgress(1);
+      return { url: URL.createObjectURL(file) };
+    },
+    async removePhoto({ url }) {
+      if (url) URL.revokeObjectURL(url);
+    },
+    async photoUrl(path) {
+      return path;
+    },
+
+    async search(clubId, query) {
+      if (!data) return [];
+      const inClub = new Set(
+        channels.filter((c) => c.clubId === clubId).map((c) => c.id),
+      );
+      return searchLocally(
+        messages.filter((m) => inClub.has(m.channelId)),
+        query,
+        Object.fromEntries(data.profiles.map((p) => [p.id, p])),
+        channels,
+      );
+    },
+
+    async setNotify(channelId, level) {
+      notify[channelId] = level;
+    },
+
     async markThreadRead(parentId, at) {
       if (at > (threadReads[parentId] ?? "")) threadReads[parentId] = at;
     },
@@ -262,7 +296,10 @@ export function createGuestSource(): DataSource {
     updateClub: membersOnly,
     deleteClub: membersOnly,
 
-    async sendMessage({ channelId, body, clientId, parentId }, authorId) {
+    async sendMessage(
+      { channelId, body, clientId, parentId, photo },
+      authorId,
+    ) {
       const message: Message = {
         id: clientId,
         channelId,
@@ -273,6 +310,10 @@ export function createGuestSource(): DataSource {
         createdAt: new Date().toISOString(),
         editedAt: null,
         reactions: [],
+        photo,
+        // A guest's links stay links: nothing a guest types reaches the
+        // server, so there's no page for it to fetch.
+        linkPreview: null,
       };
       messages.push(message);
       return message;

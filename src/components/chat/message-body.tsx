@@ -2,30 +2,44 @@
 
 import { Lock } from "lucide-react";
 import Link from "next/link";
-import type { Channel, Profile } from "@/lib/chat/types";
+import { Fragment } from "react";
+import { findLinks } from "@/lib/chat/links";
 import { useBasePath, useChat } from "./chat-provider";
 
 // Mentions are stored as tokens: <@profile id> and <#channel id>.
 const TOKEN = /(<[@#][0-9a-zA-Z_-]+>)/;
 
-// A message as plain text, for copying and quoting: mentions by name,
-// and nothing of a channel this person can't see.
-export function plainBody(
-  body: string,
-  profiles: Record<string, Profile>,
-  channels: Channel[],
-) {
-  return body
-    .split(TOKEN)
-    .map((part) => {
-      if (!TOKEN.test(part)) return part;
-      const id = part.slice(2, -1);
-      if (part[1] === "@")
-        return `@${profiles[id]?.displayName ?? "former member"}`;
-      const channel = channels.find((c) => c.id === id);
-      return channel && !channel.isDm ? `#${channel.name}` : "private channel";
-    })
-    .join("");
+// Kept here for the components that already import it from this file.
+export { plainBody } from "@/lib/chat/search";
+
+// Plain text with its web addresses made into links. They open in a new
+// tab, and the site they go to isn't told where the visitor came from.
+function WithLinks({ text, tabbable }: { text: string; tabbable: boolean }) {
+  const links = findLinks(text);
+  if (links.length === 0) return text;
+  return (
+    <>
+      {links.map(({ start, url }, index) => {
+        const before = text.slice(index ? links[index - 1].end : 0, start);
+        return (
+          <Fragment key={start}>
+            {before}
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              tabIndex={tabbable ? 0 : -1}
+              className="text-club-ink underline underline-offset-2 outline-offset-2 outline-club-ink hover:no-underline focus-visible:outline-2"
+            >
+              {url}
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          </Fragment>
+        );
+      })}
+      {text.slice(links[links.length - 1].end)}
+    </>
+  );
 }
 
 export function MessageBody({
@@ -42,7 +56,8 @@ export function MessageBody({
   const basePath = useBasePath();
 
   return body.split(TOKEN).map((part, index) => {
-    if (!TOKEN.test(part)) return part;
+    if (!TOKEN.test(part))
+      return <WithLinks key={index} text={part} tabbable={tabbable} />;
     const id = part.slice(2, -1);
 
     if (part[1] === "@") {

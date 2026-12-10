@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { firstLink, toLinkPreview } from "./links";
 import type { Tables } from "@/lib/supabase/database.types";
 import { groupReactions } from "./reactions";
 import { TYPING_SECONDS } from "./store";
@@ -11,6 +12,7 @@ import type {
   LiveHandlers,
   Meetup,
   Message,
+  Notify,
   Presence,
   Profile,
   Unread,
@@ -27,6 +29,14 @@ const SEND_TIMEOUT = 10_000;
 const iso = (value: string) => new Date(value).toISOString();
 
 const AVATARS = "avatars";
+const PHOTOS = "photos";
+const PHOTO_URL_SECONDS = 60 * 60;
+const PHOTO_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
 
 // A message with its reactions, in one query.
 const WITH_REACTIONS = "*, reactions(profile_id, emoji, created_at)";
@@ -48,7 +58,30 @@ const toMessage = (
   createdAt: iso(row.created_at),
   editedAt: row.edited_at ? iso(row.edited_at) : null,
   reactions: groupReactions(row.reactions ?? []),
+  photo:
+    row.photo_path && row.photo_width && row.photo_height
+      ? {
+          path: row.photo_path,
+          width: row.photo_width,
+          height: row.photo_height,
+          alt: row.photo_alt ?? "",
+        }
+      : null,
+  linkPreview: toLinkPreview(row.link_preview),
 });
+
+// Asks the server to fetch the page a message links to. Nothing waits on
+// it: the preview arrives like any other change to the channel, and a
+// message without one is still a message.
+function askForPreview(message: Message) {
+  if (message.linkPreview || !firstLink(message.body)) return;
+  void fetch("/api/previews", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ messageId: message.id }),
+    keepalive: true,
+  }).catch(() => {});
+}
 
 function unwrap<T>(result: { data: T | null; error: unknown }): T {
   if (result.error || result.data === null)
@@ -90,6 +123,7 @@ export function createSupabaseSource(): DataSource {
           count: row.unread,
           mentions: row.mentions,
           threads: row.threads,
+          notify: row.notify as Notify,
         },
       ]),
     );
@@ -355,6 +389,74 @@ export function createSupabaseSource(): DataSource {
       if (error) throw error;
     },
 
+    // Straight to storage through a signed upload address, so a phone
+    // photo never passes through the app's own server. XMLHttpRequest,
+    // because fetch can't say how far an upload has got.
+    async uploadPhoto(channelId, file, onProgress, signal) {
+      const { data: auth } = await supabase.auth.getClaims();
+      const userId = auth?.claims?.sub;
+      if (!userId) throw new Error("Not signed in");
+      const extension = PHOTO_EXTENSIONS[file.type] ?? "jpg";
+      const path = `${channelId}/${userId}/${crypto.randomUUID()}.${extension}`;
+      const { signedUrl } = unwrap(
+        await supabase.storage.from(PHOTOS).createSignedUploadUrl(path),
+      );
+      signal.throwIfAborted();
+
+      await new Promise<void>((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.open("PUT", signedUrl);
+        request.setRequestHeader("content-type", file.type);
+        // A photo's file never changes: its name is its own.
+        request.setRequestHeader("cache-control", "max-age=31536000");
+        request.setRequestHeader("x-upsert", "false");
+        request.upload.onprogress = (event) => {
+          if (event.lengthComputable) onProgress(event.loaded / event.total);
+        };
+        request.onload = () =>
+          request.status >= 200 && request.status < 300
+            ? resolve()
+            : reject(new Error(`Upload failed (${request.status})`));
+        request.onerror = () => reject(new Error("Upload failed"));
+        request.ontimeout = () => reject(new Error("Upload timed out"));
+        request.onabort = () =>
+          reject(new DOMException("Upload stopped", "AbortError"));
+        signal.addEventListener("abort", () => request.abort(), {
+          once: true,
+        });
+        request.send(file);
+      });
+      return { path };
+    },
+
+    async removePhoto({ path }) {
+      if (path) await supabase.storage.from(PHOTOS).remove([path]);
+    },
+
+    // Checked against the same rule as the channel's messages when it's
+    // made, then good for an hour.
+    async photoUrl(path) {
+      return unwrap(
+        await supabase.storage
+          .from(PHOTOS)
+          .createSignedUrl(path, PHOTO_URL_SECONDS),
+      ).signedUrl;
+    },
+
+    async search(clubId, query) {
+      return unwrap(
+        await supabase.rpc("search_messages", { club: clubId, query }),
+      ).map(toMessage);
+    },
+
+    async setNotify(channelId, notify) {
+      const { error } = await supabase.rpc("set_channel_notify", {
+        channel: channelId,
+        level: notify,
+      });
+      if (error) throw error;
+    },
+
     async markThreadRead(parentId, lastReadAt) {
       unwrap(
         await supabase.rpc("mark_thread_read", {
@@ -550,7 +652,10 @@ export function createSupabaseSource(): DataSource {
       if (error) throw error;
     },
 
-    async sendMessage({ channelId, body, clientId, parentId }, authorId) {
+    async sendMessage(
+      { channelId, body, clientId, parentId, photo },
+      authorId,
+    ) {
       const { data, error } = await supabase
         .from("messages")
         .insert({
@@ -559,6 +664,12 @@ export function createSupabaseSource(): DataSource {
           body,
           client_id: clientId,
           parent_id: parentId,
+          ...(photo?.path && {
+            photo_path: photo.path,
+            photo_width: photo.width,
+            photo_height: photo.height,
+            photo_alt: photo.alt || null,
+          }),
         })
         .select()
         .abortSignal(AbortSignal.timeout(SEND_TIMEOUT))
@@ -577,7 +688,9 @@ export function createSupabaseSource(): DataSource {
           ),
         );
       }
-      return toMessage(unwrap({ data, error }));
+      const message = toMessage(unwrap({ data, error }));
+      askForPreview(message);
+      return message;
     },
 
     // One private topic per channel ('channel:<id>') carries its messages,
@@ -647,6 +760,17 @@ export function createSupabaseSource(): DataSource {
                     message: toMessage(payload.record),
                   });
               })
+              // The only change made to a sent message: its link's preview.
+              .on("broadcast", { event: "UPDATE" }, ({ payload }) => {
+                const preview = toLinkPreview(payload?.record?.link_preview);
+                if (payload?.record?.id && preview)
+                  live?.onEvent({
+                    type: "preview",
+                    channelId: channel.id,
+                    messageId: payload.record.id,
+                    preview,
+                  });
+              })
               .on("broadcast", { event: "rsvp" }, ({ payload }) => {
                 if (typeof payload?.meetup_id === "string")
                   live?.onEvent({
@@ -705,6 +829,14 @@ export function createSupabaseSource(): DataSource {
                     type: "read",
                     channelId: payload.channelId,
                     lastReadAt: iso(payload.lastReadAt),
+                  });
+              })
+              .on("broadcast", { event: "notify" }, ({ payload }) => {
+                if (typeof payload?.channelId === "string")
+                  live?.onEvent({
+                    type: "notify",
+                    channelId: payload.channelId,
+                    notify: payload.notify,
                   });
               })
               .on("broadcast", { event: "thread-read" }, ({ payload }) => {

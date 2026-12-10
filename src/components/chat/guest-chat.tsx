@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { createGuestSource } from "@/lib/chat/guest-source";
 import { ChatProvider, useChat } from "./chat-provider";
+import { MessageSearch } from "./message-search";
 import { PresenceWatch } from "./presence";
 import { QuickSwitcher } from "./quick-switcher";
 
@@ -25,6 +26,7 @@ function Gate({ children }: { children: ReactNode }) {
       <>
         {children}
         <QuickSwitcher />
+        <MessageSearch />
         <PresenceWatch />
       </>
     );

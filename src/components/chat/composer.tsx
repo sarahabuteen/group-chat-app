@@ -1,10 +1,19 @@
 "use client";
 
-import { Hash, Lock, SendHorizontal } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { Hash, ImagePlus, Lock, SendHorizontal, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  PHOTO_ALT_MAX,
+  PHOTO_LIMIT,
+  PHOTO_TYPES,
+  PhotoError,
+  preparePhoto,
+} from "@/lib/chat/photo";
+import type { PhotoRef } from "@/lib/chat/types";
 import { Avatar } from "./avatar";
 import { useChat } from "./chat-provider";
 import { composerId } from "./message-list";
+import { rememberPhotoUrl } from "./photo";
 
 const MAX_LENGTH = 4000;
 const MAX_SUGGESTIONS = 6;
@@ -39,6 +48,23 @@ function findTrigger(text: string, caret: number): Trigger | null {
   };
 }
 
+// The photo waiting to go with the next message. It uploads as soon as
+// it's attached, so by the time the words are written it's usually there.
+type Attached = {
+  // Tells this attachment's upload from one that was removed.
+  key: string;
+  blob: Blob;
+  // Shown from the browser's own memory, before and after it's sent.
+  preview: string;
+  width: number;
+  height: number;
+  alt: string;
+  // 0 to 1.
+  progress: number;
+  state: "uploading" | "ready" | "failed";
+  stored?: PhotoRef;
+};
+
 // Matches the start of the name, or of any word in it.
 const matches = (name: string, query: string) => {
   const q = query.toLowerCase();
@@ -60,6 +86,12 @@ export function Composer({
   to: string;
 }) {
   const sendMessage = useChat((state) => state.sendMessage);
+  const uploadPhoto = useChat((state) => state.uploadPhoto);
+  const removePhoto = useChat((state) => state.removePhoto);
+  const [photo, setPhoto] = useState<Attached | null>(null);
+  const [photoError, setPhotoError] = useState<string>();
+  const upload = useRef<AbortController | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const setTyping = useChat((state) => state.setTyping);
   const myId = useChat((state) => state.me?.id);
   const profiles = useChat((state) => state.profiles);
@@ -74,7 +106,75 @@ export function Composer({
   const picked = useRef<Suggestion[]>([]);
   const field = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
-  const empty = text.trim().length === 0;
+  // A photo is enough to send; a photo that isn't up yet holds the send.
+  const empty = text.trim().length === 0 && photo?.state !== "ready";
+  const waiting = photo !== null && photo.state !== "ready";
+  const blocked = empty || waiting;
+
+  // Leaving with an upload still going stops it.
+  useEffect(() => () => upload.current?.abort(), []);
+
+  function start(attached: Attached) {
+    upload.current?.abort();
+    const controller = new AbortController();
+    upload.current = controller;
+    const mine = (now: Attached | null) => now?.key === attached.key;
+    uploadPhoto(
+      channelId,
+      attached.blob,
+      (progress) =>
+        setPhoto((now) => (mine(now) ? { ...now!, progress } : now)),
+      controller.signal,
+    ).then(
+      (stored) => {
+        // Removed while it was on its way: take it back.
+        if (controller.signal.aborted) return void removePhoto(stored);
+        if (stored.path) rememberPhotoUrl(stored.path, attached.preview);
+        setPhoto((now) =>
+          mine(now) ? { ...now!, stored, progress: 1, state: "ready" } : now,
+        );
+      },
+      () => {
+        if (controller.signal.aborted) return;
+        setPhoto((now) => (mine(now) ? { ...now!, state: "failed" } : now));
+      },
+    );
+  }
+
+  async function attach(file: Blob) {
+    setPhotoError(undefined);
+    detach();
+    try {
+      const prepared = await preparePhoto(file);
+      const attached: Attached = {
+        ...prepared,
+        key: crypto.randomUUID(),
+        preview: URL.createObjectURL(prepared.blob),
+        alt: "",
+        progress: 0,
+        state: "uploading",
+      };
+      setPhoto(attached);
+      start(attached);
+    } catch (error) {
+      setPhotoError(
+        error instanceof PhotoError
+          ? error.message
+          : "That photo couldn't be added. Try again.",
+      );
+    }
+  }
+
+  // Takes the photo off again, wherever its upload has got to.
+  function detach() {
+    upload.current?.abort();
+    upload.current = null;
+    setPhoto((now) => {
+      if (now?.stored) void removePhoto(now.stored);
+      if (now) URL.revokeObjectURL(now.preview);
+      return null;
+    });
+  }
 
   const channel = channels.find((c) => c.id === channelId);
   const clubId = channel?.clubId;
@@ -163,8 +263,26 @@ export function Composer({
   // Sending never blocks the composer: the message shows up at once, and
   // the field is ready for the next one.
   function send() {
-    if (empty) return;
-    void sendMessage(channelId, toBody(text.trim()), parentId);
+    if (blocked) return;
+    void sendMessage(
+      channelId,
+      toBody(text.trim()),
+      parentId,
+      photo?.stored
+        ? {
+            ...photo.stored,
+            // Until the confirmed message arrives, it shows from here.
+            url: photo.stored.url ?? photo.preview,
+            width: photo.width,
+            height: photo.height,
+            alt: photo.alt.trim(),
+          }
+        : null,
+    );
+    // Not revoked: the message it's now part of is showing it.
+    upload.current = null;
+    setPhoto(null);
+    setPhotoError(undefined);
     picked.current = [];
     setText("");
     setTrigger(null);
@@ -238,76 +356,203 @@ export function Composer({
             suggestions.length === 1 ? "suggestion" : "suggestions"
           }. Up and down arrows to choose, Enter to pick, Escape to close.`}
       </p>
-      <div className="flex items-end gap-2 rounded-lg border border-rule-control bg-ground p-1.5 transition-colors duration-(--motion) ease-out focus-within:border-club-ink">
-        <textarea
-          ref={field}
-          id={composerId(parentId ?? channelId)}
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            track(event.target);
-            setTyping(
-              channelId,
-              event.target.value.trim().length > 0,
-              parentId,
-            );
-          }}
-          // The caret moved without typing: an arrow key, or a click.
-          onSelect={(event) => track(event.currentTarget)}
-          onBlur={() => {
-            setTyping(channelId, false, parentId);
-            setTrigger(null);
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-
-            if (open) {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                const step = event.key === "ArrowDown" ? 1 : -1;
-                setActive(
-                  (current + step + suggestions.length) % suggestions.length,
-                );
-                return;
-              }
-              if (event.key === "Enter" || event.key === "Tab") {
-                event.preventDefault();
-                pick(suggestions[current]);
-                return;
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                setDismissed(trigger?.start ?? null);
-                return;
-              }
-            }
-
-            // Enter sends, Shift+Enter adds a line. Not while an input
-            // method is still composing a character.
-            if (event.key === "Enter" && !event.shiftKey) {
+      <p role="alert" className="text-sm text-danger empty:hidden">
+        {photoError}
+      </p>
+      <div className="rounded-lg border border-rule-control bg-ground p-1.5 transition-colors duration-(--motion) ease-out focus-within:border-club-ink">
+        {photo && (
+          <div className="mb-1.5 flex gap-3 border-b border-rule p-1.5 pb-3">
+            <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-md bg-card">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a preview from the browser's own memory */}
+              <img
+                src={photo.preview}
+                alt=""
+                className={`h-full w-full object-cover ${photo.state === "ready" ? "" : "opacity-50"}`}
+              />
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <label className="sr-only" htmlFor={`${listId}-alt`}>
+                Describe this photo for people who can&apos;t see it (optional)
+              </label>
+              <input
+                id={`${listId}-alt`}
+                type="text"
+                value={photo.alt}
+                maxLength={PHOTO_ALT_MAX}
+                placeholder="Describe this photo (optional)"
+                onChange={(event) =>
+                  setPhoto((now) => now && { ...now, alt: event.target.value })
+                }
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    send();
+                  }
+                }}
+                className="h-9 w-full min-w-0 rounded-sm border border-rule-control bg-ground px-2.5 text-sm text-ink outline-offset-2 outline-club-ink placeholder:text-ink-3 focus-visible:border-club-ink focus-visible:outline-2"
+              />
+              {photo.state === "uploading" && (
+                <div className="flex items-center gap-2 text-xs text-ink-2">
+                  <div
+                    role="progressbar"
+                    aria-label="Uploading photo"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(photo.progress * 100)}
+                    className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-card"
+                  >
+                    <div
+                      style={{ width: `${Math.round(photo.progress * 100)}%` }}
+                      className="h-full rounded-full bg-club-ink transition-[width] duration-(--motion) ease-out"
+                    />
+                  </div>
+                  <span aria-hidden="true" className="w-9 shrink-0 text-right">
+                    {Math.round(photo.progress * 100)}%
+                  </span>
+                </div>
+              )}
+              {photo.state === "failed" && (
+                <p role="alert" className="text-xs text-danger">
+                  The upload didn&apos;t finish.{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const again: Attached = {
+                        ...photo,
+                        progress: 0,
+                        state: "uploading",
+                      };
+                      setPhoto(again);
+                      start(again);
+                    }}
+                    className="font-semibold underline underline-offset-2 outline-offset-2 outline-club-ink focus-visible:outline-2"
+                  >
+                    Try again
+                  </button>
+                </p>
+              )}
+              {photo.state === "ready" && (
+                <p className="text-xs text-ink-3">Ready to send.</p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                detach();
+                field.current?.focus();
+              }}
+              aria-label="Remove photo"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-ink-2 outline-offset-2 outline-club-ink hover:bg-card hover:text-ink focus-visible:outline-2 tablet:h-9 tablet:w-9"
+            >
+              <X size={18} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        <div className="flex items-end gap-2">
+          <input
+            ref={picker}
+            type="file"
+            accept={PHOTO_TYPES.join(",")}
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              // The same photo can be picked again after removing it.
+              event.target.value = "";
+              if (file) void attach(file);
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => picker.current?.click()}
+            aria-label={`Attach a photo, up to ${PHOTO_LIMIT}`}
+            title={`Attach a photo (up to ${PHOTO_LIMIT})`}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-ink-2 outline-offset-2 outline-club-ink transition-colors duration-(--motion) ease-out hover:bg-card hover:text-ink focus-visible:outline-2 tablet:h-9 tablet:w-9"
+          >
+            <ImagePlus size={20} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <textarea
+            ref={field}
+            id={composerId(parentId ?? channelId)}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              track(event.target);
+              setTyping(
+                channelId,
+                event.target.value.trim().length > 0,
+                parentId,
+              );
+            }}
+            // A photo copied from somewhere else, pasted straight in.
+            onPaste={(event) => {
+              const file = [...event.clipboardData.files].find((f) =>
+                f.type.startsWith("image/"),
+              );
+              if (!file) return;
               event.preventDefault();
-              send();
-            }
-          }}
-          rows={1}
-          maxLength={MAX_LENGTH}
-          aria-label={parentId ? `Reply to ${to}` : `Message ${to}`}
-          aria-autocomplete="list"
-          aria-controls={open ? listId : undefined}
-          aria-activedescendant={open ? `${listId}-${current}` : undefined}
-          placeholder={parentId ? "Reply in thread" : `Message ${to}`}
-          // Grows with its content up to a limit, then scrolls.
-          className="field-sizing-content max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-3 tablet:min-h-9 tablet:py-1.5"
-        />
-        <button
-          type="submit"
-          aria-label="Send message"
-          aria-disabled={empty}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm bg-club text-on-club outline-offset-2 outline-club-ink transition-colors duration-(--motion) ease-out hover:bg-club-active focus-visible:outline-2 aria-disabled:opacity-50 tablet:h-9 tablet:w-9"
-        >
-          <SendHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+              void attach(file);
+            }}
+            // The caret moved without typing: an arrow key, or a click.
+            onSelect={(event) => track(event.currentTarget)}
+            onBlur={() => {
+              setTyping(channelId, false, parentId);
+              setTrigger(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+
+              if (open) {
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  event.preventDefault();
+                  const step = event.key === "ArrowDown" ? 1 : -1;
+                  setActive(
+                    (current + step + suggestions.length) % suggestions.length,
+                  );
+                  return;
+                }
+                if (event.key === "Enter" || event.key === "Tab") {
+                  event.preventDefault();
+                  pick(suggestions[current]);
+                  return;
+                }
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setDismissed(trigger?.start ?? null);
+                  return;
+                }
+              }
+
+              // Enter sends, Shift+Enter adds a line. Not while an input
+              // method is still composing a character.
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                send();
+              }
+            }}
+            rows={1}
+            maxLength={MAX_LENGTH}
+            aria-label={parentId ? `Reply to ${to}` : `Message ${to}`}
+            aria-autocomplete="list"
+            aria-controls={open ? listId : undefined}
+            aria-activedescendant={open ? `${listId}-${current}` : undefined}
+            placeholder={parentId ? "Reply in thread" : `Message ${to}`}
+            // Grows with its content up to a limit, then scrolls.
+            className="field-sizing-content max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-3 tablet:min-h-9 tablet:py-1.5"
+          />
+          <button
+            type="submit"
+            aria-label="Send message"
+            aria-disabled={blocked}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm bg-club text-on-club outline-offset-2 outline-club-ink transition-colors duration-(--motion) ease-out hover:bg-club-active focus-visible:outline-2 aria-disabled:opacity-50 tablet:h-9 tablet:w-9"
+          >
+            <SendHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
       </div>
+      {/* Said once when the photo is up, so nobody has to watch the bar. */}
+      <p role="status" className="sr-only">
+        {photo?.state === "ready" && "Photo uploaded. Ready to send."}
+      </p>
     </form>
   );
 }

@@ -1,10 +1,16 @@
 "use client";
 
-import { ChevronLeft, Hash, Lock, Users } from "lucide-react";
+import { ChevronLeft, Hash, Lock, Search, Users } from "lucide-react";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import {
+  useParams,
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
 import { Suspense, use, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { badges } from "@/lib/chat/notify";
 import type { Channel } from "@/lib/chat/types";
 import { Announcer } from "./announcer";
 import { Avatar } from "./avatar";
@@ -14,6 +20,8 @@ import { ConnectionBar } from "./connection-bar";
 import { MeetupRow } from "./meetup-row";
 import { PresenceMark } from "./presence";
 import { MessageList } from "./message-list";
+import { openSearch } from "./message-search";
+import { NotifyControl } from "./notify-control";
 import { ThreadPanel } from "./thread";
 import { TypingLine } from "./typing-line";
 
@@ -51,7 +59,12 @@ export function Conversation({
     state.channels.reduce(
       (sum, c) =>
         c.clubId === clubId && c.id !== channelId
-          ? sum + (state.unread[c.id]?.count ?? 0)
+          ? // A muted channel never calls you back.
+            sum +
+            (badges(state.unread[c.id]).carries
+              ? badges(state.unread[c.id]).count +
+                badges(state.unread[c.id]).mentions
+              : 0)
           : sum,
       0,
     ),
@@ -86,7 +99,10 @@ export function Conversation({
 
   return (
     // The thread, when one's open, is a column beside the conversation.
-    <div className="relative flex min-h-0 flex-1">
+    <div
+      className="relative flex min-h-0 flex-1"
+      data-conversation={channel.id}
+    >
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* A club-colored bar on phones; the plain header from tablets up. */}
         <header className="flex min-h-14 shrink-0 items-center gap-2 bg-club px-2 text-on-club tablet:min-h-0 tablet:items-baseline tablet:gap-3 tablet:border-b tablet:border-rule tablet:bg-ground tablet:px-6 tablet:py-4 tablet:text-ink desktop:px-8">
@@ -153,6 +169,19 @@ export function Conversation({
               {channel.topic}
             </p>
           )}
+          {/* Search is in the channel list too, but on a phone that's a
+            screen away. */}
+          <button
+            type="button"
+            onClick={openSearch}
+            aria-label="Search messages in this club"
+            title="Search messages"
+            className="ml-auto flex h-11 w-11 shrink-0 items-center justify-center self-center rounded-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep focus-visible:outline-2 tablet:h-9 tablet:w-9 tablet:text-ink-2 tablet:outline-club-ink tablet:hover:bg-card tablet:hover:text-ink"
+          >
+            <Search size={20} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          {/* A DM is always for you: there's nothing to turn down. */}
+          {!channel.isDm && <NotifyControl channel={channel} />}
           {/* Guests can't change anything a channel's own page offers, and a
             DM has nothing to change. */}
           {!guest && !channel.isDm && (
@@ -160,7 +189,7 @@ export function Conversation({
               href={`${basePath}/${clubId}/${channelId}/details`}
               aria-label={`About this channel, ${members} ${members === 1 ? "member" : "members"}`}
               title="About this channel"
-              className="ml-auto flex h-11 shrink-0 items-center gap-1.5 self-center rounded-sm px-2 text-sm-strong outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep focus-visible:outline-2 tablet:h-9 tablet:text-ink-2 tablet:outline-club-ink tablet:hover:bg-card tablet:hover:text-ink"
+              className={`flex h-11 shrink-0 items-center gap-1.5 self-center rounded-sm px-2 text-sm-strong outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep focus-visible:outline-2 tablet:h-9 tablet:text-ink-2 tablet:outline-club-ink tablet:hover:bg-card tablet:hover:text-ink`}
             >
               <Users size={20} strokeWidth={1.75} aria-hidden="true" />
               <span aria-hidden="true">{members}</span>
@@ -204,9 +233,69 @@ export function Conversation({
           closeHref={here}
           place={channel.isDm ? person : `#${channel.name}`}
         />
+        <Reveal channelId={channel.id} />
       </Suspense>
     </div>
   );
+}
+
+// How long a message found by search stays marked once it's in view.
+const FOUND_FOR = 2500;
+// Long enough for the channel to land on its newest message first, and for
+// a thread named in the address to open.
+const SETTLE = 120;
+
+// Opens a message in context when the address names one (?m=<message id>),
+// as a search result does: loads back to it if it's older than what's
+// here, scrolls it into view, puts focus on it and marks it for a moment.
+// For a reply, the address names its thread too, and it's found in there.
+function Reveal({ channelId }: { channelId: string }) {
+  const params = useParams<{ channelId?: string }>();
+  const search = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  // A channel that's been left is still mounted, hidden.
+  const here = params.channelId === channelId;
+  const target = here ? search.get("m") : null;
+  const thread = here ? search.get("thread") : null;
+  // A reply is on screen once its thread's first message is loaded, and
+  // that's always the older of the two.
+  const anchor = thread ?? target;
+  const loaded = useChat(
+    (state) =>
+      anchor !== null &&
+      Boolean(state.messages[channelId]?.some((m) => m.id === anchor)),
+  );
+  const history = useChat((state) => state.history[channelId]);
+  const loadOlder = useChat((state) => state.loadOlder);
+
+  useEffect(() => {
+    if (!target || !history) return;
+    if (!loaded && history === "more") {
+      void loadOlder(channelId);
+      return;
+    }
+    if (!loaded && history === "loading") return;
+
+    const timer = setTimeout(() => {
+      const row = document.querySelector<HTMLElement>(
+        `[data-conversation="${CSS.escape(channelId)}"] [data-id="${CSS.escape(target)}"]`,
+      );
+      if (row) {
+        row.scrollIntoView({ block: "center" });
+        row.focus({ preventScroll: true });
+        row.dataset.found = "";
+        setTimeout(() => delete row.dataset.found, FOUND_FOR);
+      }
+      // Done, or it's gone: either way the address stops asking.
+      router.replace(thread ? `${pathname}?thread=${thread}` : pathname, {
+        scroll: false,
+      });
+    }, SETTLE);
+    return () => clearTimeout(timer);
+  }, [target, thread, loaded, history, channelId, loadOlder, router, pathname]);
+
+  return null;
 }
 
 // The open thread, if the address names one (?thread=<message id>). Being
