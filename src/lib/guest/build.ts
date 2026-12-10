@@ -1,6 +1,12 @@
 import sample from "../../../data/sample-clubs.json";
 import script from "../../../data/guest-script.json";
-import type { Channel, Meetup, Message, Presence } from "@/lib/chat/types";
+import type {
+  Channel,
+  Meetup,
+  Message,
+  Photo,
+  Presence,
+} from "@/lib/chat/types";
 import type { GuestData, ScriptEvent } from "./types";
 
 // Runs on the server only (the route that serves the guest data). The
@@ -23,7 +29,27 @@ type RawMessage = {
   createdAt: string;
   editedAt?: string | null;
   reactions?: { emoji: string; userIds: string[] }[];
+  attachments?: {
+    type: string;
+    url: string;
+    width: number;
+    height: number;
+    alt: string;
+  }[];
 };
+
+// A message's photo: the sample data's first image attachment.
+function toPhoto(attachments: RawMessage["attachments"]): Photo | null {
+  const image = attachments?.find((a) => a.type === "image");
+  return image
+    ? {
+        url: image.url,
+        width: image.width,
+        height: image.height,
+        alt: image.alt,
+      }
+    : null;
+}
 
 type RawEvent = {
   at: number;
@@ -92,6 +118,7 @@ export function buildGuestData(): GuestData {
           profileIds: r.userIds.filter((id) => !agents.has(id)),
         }))
         .filter((r) => r.profileIds.length > 0),
+      photo: toPhoto(m.attachments),
     }));
   // Where each message is, to place a scripted reaction.
   const channelOf = new Map(messages.map((m) => [m.id, m.channelId]));
@@ -280,6 +307,7 @@ function toScriptEvent(
             clientId: e.message.id,
             editedAt: null,
             reactions: [],
+            photo: toPhoto(e.message.attachments),
           },
         },
       },

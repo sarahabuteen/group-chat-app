@@ -23,6 +23,7 @@ import {
   Reactions,
   type Acting,
 } from "./message-actions";
+import { MessagePhoto } from "./photo";
 import { MessageBody } from "./message-body";
 import { summarizeThreads, type ThreadSummary } from "@/lib/chat/threads";
 
@@ -368,7 +369,7 @@ export function MessageRow({
       {firstNew && (
         <li data-new-line className="flex items-center gap-2 pt-3 pb-1">
           <span aria-hidden="true" className="h-0.5 flex-1 bg-accent" />
-          <span className="rounded-xs bg-accent px-1.5 py-0.5 font-display text-display-2xs text-on-accent uppercase">
+          <span className="relative rounded-xs bg-accent px-1.5 py-0.5 font-display text-display-2xs text-on-accent uppercase">
             New<span className="sr-only"> messages</span>
           </span>
         </li>
@@ -408,16 +409,26 @@ export function MessageRow({
               {time}
             </p>
           )}
-          <p
-            className={`text-base wrap-anywhere whitespace-pre-wrap ${
-              message.status === "sending" ? "text-ink-3" : "text-ink"
-            }`}
-          >
-            <MessageBody body={message.body} tabbable={tabStop} />
-            {message.status === "sending" && (
-              <span className="text-xs"> Sending…</span>
-            )}
-          </p>
+          {/* A photo can be the whole message. */}
+          {(message.body || message.status === "sending") && (
+            <p
+              className={`text-base wrap-anywhere whitespace-pre-wrap ${
+                message.status === "sending" ? "text-ink-3" : "text-ink"
+              }`}
+            >
+              <MessageBody body={message.body} tabbable={tabStop} />
+              {message.status === "sending" && (
+                <span className="text-xs"> Sending…</span>
+              )}
+            </p>
+          )}
+          {message.photo && (
+            <MessagePhoto
+              photo={message.photo}
+              fallbackAlt={`Photo from ${name}`}
+              tabbable={tabStop}
+            />
+          )}
           {confirmed && (
             <Reactions
               message={message}
@@ -532,7 +543,7 @@ function ThreadLink({
         {replies}
       </span>
       {thread.unread > 0 && (
-        <span className="rounded-xs bg-accent px-1.5 py-0.5 font-display text-display-2xs text-on-accent uppercase">
+        <span className="relative rounded-xs bg-accent px-1.5 py-0.5 font-display text-display-2xs text-on-accent uppercase">
           {thread.unread} new
         </span>
       )}

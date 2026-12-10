@@ -296,6 +296,10 @@ export type Database = {
           edited_at: string | null
           id: string
           parent_id: string | null
+          photo_alt: string | null
+          photo_height: number | null
+          photo_path: string | null
+          photo_width: number | null
         }
         ComputedFields: never
         Insert: {
@@ -307,6 +311,10 @@ export type Database = {
           edited_at?: string | null
           id?: string
           parent_id?: string | null
+          photo_alt?: string | null
+          photo_height?: number | null
+          photo_path?: string | null
+          photo_width?: number | null
         }
         Update: {
           author_id?: string
@@ -317,6 +325,10 @@ export type Database = {
           edited_at?: string | null
           id?: string
           parent_id?: string | null
+          photo_alt?: string | null
+          photo_height?: number | null
+          photo_path?: string | null
+          photo_width?: number | null
         }
         Relationships: [
           {
@@ -518,6 +530,10 @@ export type Database = {
           edited_at: string | null
           id: string
           parent_id: string | null
+          photo_alt: string | null
+          photo_height: number | null
+          photo_path: string | null
+          photo_width: number | null
         }[]
         SetofOptions: {
           from: "*"

@@ -225,6 +225,18 @@ export function createGuestSource(): DataSource {
       rsvp(id, profileId, going);
     },
 
+    // A guest's photo never leaves the tab: it's shown from memory.
+    async uploadPhoto(_channelId, file, onProgress) {
+      onProgress(1);
+      return { url: URL.createObjectURL(file) };
+    },
+    async removePhoto({ url }) {
+      if (url) URL.revokeObjectURL(url);
+    },
+    async photoUrl(path) {
+      return path;
+    },
+
     async search(clubId, query) {
       if (!data) return [];
       const inClub = new Set(
@@ -284,7 +296,10 @@ export function createGuestSource(): DataSource {
     updateClub: membersOnly,
     deleteClub: membersOnly,
 
-    async sendMessage({ channelId, body, clientId, parentId }, authorId) {
+    async sendMessage(
+      { channelId, body, clientId, parentId, photo },
+      authorId,
+    ) {
       const message: Message = {
         id: clientId,
         channelId,
@@ -295,6 +310,7 @@ export function createGuestSource(): DataSource {
         createdAt: new Date().toISOString(),
         editedAt: null,
         reactions: [],
+        photo,
       };
       messages.push(message);
       return message;

@@ -86,6 +86,7 @@ export type Message = {
   editedAt: string | null;
   // Grouped by emoji, in the order each was first used.
   reactions: Reaction[];
+  photo: Photo | null;
   // Only on the sender's screen, and never stored.
   status?: "sending" | "failed";
 };
@@ -114,6 +115,21 @@ export type MeetupDraft = Pick<
   Meetup,
   "title" | "place" | "measure" | "startsAt" | "timeZone"
 >;
+
+// A photo on a message. Its size comes with it, so its space is held
+// before it loads.
+export type Photo = PhotoRef & {
+  width: number;
+  height: number;
+  // The sender's description. Empty if they didn't write one.
+  alt: string;
+};
+
+// Where a photo is. A member's is a file in private storage (`path`),
+// shown through a short-lived address made when it's needed. A guest's
+// sample photo, and one that's just been attached, has an address already
+// (`url`).
+export type PhotoRef = { path?: string; url?: string };
 
 export type Reaction = {
   emoji: string;
@@ -172,6 +188,7 @@ export type NewMessage = {
   body: string;
   clientId: string;
   parentId: string | null;
+  photo: Photo | null;
 };
 
 // Everything that arrives live. Real events and the guest script's events
@@ -260,6 +277,18 @@ export type DataSource = {
   // The same for a thread, by the message it hangs from.
   markThreadRead(parentId: string, lastReadAt: string): Promise<void>;
   setNotify(channelId: string, notify: Notify): Promise<void>;
+  // Photos. Uploading reports how far it's got (0 to 1) and can be stopped;
+  // it goes straight to storage, never through the app's own server.
+  uploadPhoto(
+    channelId: string,
+    file: Blob,
+    onProgress: (fraction: number) => void,
+    signal: AbortSignal,
+  ): Promise<PhotoRef>;
+  // Takes back a photo that was uploaded and then not sent.
+  removePhoto(photo: PhotoRef): Promise<void>;
+  // An address a stored photo can be shown from, for the next hour or so.
+  photoUrl(path: string): Promise<string>;
   // The newest messages in a club that contain every word of the query,
   // from the channels this person can see. Newest first.
   search(clubId: string, query: string): Promise<Message[]>;

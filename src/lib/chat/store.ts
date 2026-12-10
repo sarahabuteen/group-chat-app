@@ -14,6 +14,7 @@ import type {
   MeetupDraft,
   Message,
   Notify,
+  Photo,
   Page,
   Presence,
   Profile,
@@ -109,6 +110,7 @@ export type ChatState = {
     channelId: string,
     body: string,
     parentId?: string | null,
+    photo?: Photo | null,
   ): Promise<void>;
   // Call while a thread is open and on screen: everything in it is read.
   readThread(channelId: string, parentId: string): void;
@@ -118,6 +120,10 @@ export type ChatState = {
   // Searches a club's messages. Results aren't kept here: they belong to
   // the search that asked.
   search(clubId: string, query: string): Promise<Message[]>;
+  // Photos go to the source as they are: nothing of an upload is kept here.
+  uploadPhoto: DataSource["uploadPhoto"];
+  removePhoto: DataSource["removePhoto"];
+  photoUrl: DataSource["photoUrl"];
   // For a message that failed to send: try it again, or drop it. A retry
   // keeps the message's client id, so it can only ever arrive once.
   retryMessage(channelId: string, clientId: string): Promise<void>;
@@ -185,6 +191,7 @@ export function createChatStore(source: DataSource) {
             body: sending.body,
             clientId: sending.clientId,
             parentId: sending.parentId,
+            photo: sending.photo,
           },
           me.id,
         );
@@ -526,7 +533,7 @@ export function createChatStore(source: DataSource) {
         }
       },
 
-      async sendMessage(channelId, body, parentId = null) {
+      async sendMessage(channelId, body, parentId = null, photo = null) {
         const me = get().me;
         if (!me) return;
 
@@ -541,6 +548,7 @@ export function createChatStore(source: DataSource) {
           createdAt: new Date().toISOString(),
           editedAt: null,
           reactions: [],
+          photo,
           status: "sending",
         };
         lastTypingSent = 0;
@@ -607,6 +615,10 @@ export function createChatStore(source: DataSource) {
       },
 
       search: (clubId, query) => source.search(clubId, query),
+      uploadPhoto: (channelId, file, onProgress, signal) =>
+        source.uploadPhoto(channelId, file, onProgress, signal),
+      removePhoto: (photo) => source.removePhoto(photo),
+      photoUrl: (path) => source.photoUrl(path),
 
       async setNotify(channelId, notify) {
         const was = get().unread[channelId]?.notify;

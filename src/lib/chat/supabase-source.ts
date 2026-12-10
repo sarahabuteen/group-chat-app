@@ -28,6 +28,14 @@ const SEND_TIMEOUT = 10_000;
 const iso = (value: string) => new Date(value).toISOString();
 
 const AVATARS = "avatars";
+const PHOTOS = "photos";
+const PHOTO_URL_SECONDS = 60 * 60;
+const PHOTO_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
 
 // A message with its reactions, in one query.
 const WITH_REACTIONS = "*, reactions(profile_id, emoji, created_at)";
@@ -49,6 +57,15 @@ const toMessage = (
   createdAt: iso(row.created_at),
   editedAt: row.edited_at ? iso(row.edited_at) : null,
   reactions: groupReactions(row.reactions ?? []),
+  photo:
+    row.photo_path && row.photo_width && row.photo_height
+      ? {
+          path: row.photo_path,
+          width: row.photo_width,
+          height: row.photo_height,
+          alt: row.photo_alt ?? "",
+        }
+      : null,
 });
 
 function unwrap<T>(result: { data: T | null; error: unknown }): T {
@@ -357,6 +374,60 @@ export function createSupabaseSource(): DataSource {
       if (error) throw error;
     },
 
+    // Straight to storage through a signed upload address, so a phone
+    // photo never passes through the app's own server. XMLHttpRequest,
+    // because fetch can't say how far an upload has got.
+    async uploadPhoto(channelId, file, onProgress, signal) {
+      const { data: auth } = await supabase.auth.getClaims();
+      const userId = auth?.claims?.sub;
+      if (!userId) throw new Error("Not signed in");
+      const extension = PHOTO_EXTENSIONS[file.type] ?? "jpg";
+      const path = `${channelId}/${userId}/${crypto.randomUUID()}.${extension}`;
+      const { signedUrl } = unwrap(
+        await supabase.storage.from(PHOTOS).createSignedUploadUrl(path),
+      );
+      signal.throwIfAborted();
+
+      await new Promise<void>((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.open("PUT", signedUrl);
+        request.setRequestHeader("content-type", file.type);
+        // A photo's file never changes: its name is its own.
+        request.setRequestHeader("cache-control", "max-age=31536000");
+        request.setRequestHeader("x-upsert", "false");
+        request.upload.onprogress = (event) => {
+          if (event.lengthComputable) onProgress(event.loaded / event.total);
+        };
+        request.onload = () =>
+          request.status >= 200 && request.status < 300
+            ? resolve()
+            : reject(new Error(`Upload failed (${request.status})`));
+        request.onerror = () => reject(new Error("Upload failed"));
+        request.ontimeout = () => reject(new Error("Upload timed out"));
+        request.onabort = () =>
+          reject(new DOMException("Upload stopped", "AbortError"));
+        signal.addEventListener("abort", () => request.abort(), {
+          once: true,
+        });
+        request.send(file);
+      });
+      return { path };
+    },
+
+    async removePhoto({ path }) {
+      if (path) await supabase.storage.from(PHOTOS).remove([path]);
+    },
+
+    // Checked against the same rule as the channel's messages when it's
+    // made, then good for an hour.
+    async photoUrl(path) {
+      return unwrap(
+        await supabase.storage
+          .from(PHOTOS)
+          .createSignedUrl(path, PHOTO_URL_SECONDS),
+      ).signedUrl;
+    },
+
     async search(clubId, query) {
       return unwrap(
         await supabase.rpc("search_messages", { club: clubId, query }),
@@ -566,7 +637,10 @@ export function createSupabaseSource(): DataSource {
       if (error) throw error;
     },
 
-    async sendMessage({ channelId, body, clientId, parentId }, authorId) {
+    async sendMessage(
+      { channelId, body, clientId, parentId, photo },
+      authorId,
+    ) {
       const { data, error } = await supabase
         .from("messages")
         .insert({
@@ -575,6 +649,12 @@ export function createSupabaseSource(): DataSource {
           body,
           client_id: clientId,
           parent_id: parentId,
+          ...(photo?.path && {
+            photo_path: photo.path,
+            photo_width: photo.width,
+            photo_height: photo.height,
+            photo_alt: photo.alt || null,
+          }),
         })
         .select()
         .abortSignal(AbortSignal.timeout(SEND_TIMEOUT))
