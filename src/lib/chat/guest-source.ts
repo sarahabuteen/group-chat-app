@@ -347,24 +347,55 @@ export function createGuestSource(): DataSource {
       });
       live.onConnection("connected");
 
-      const timers = data.script.map(({ at, event }) =>
-        setTimeout(() => {
-          if (event.type === "reaction")
-            react(event.messageId, event.emoji, event.profileId, event.on);
-          if (event.type === "rsvp")
-            rsvp(event.meetupId, event.profileId, event.going);
-          if (event.type !== "message") return live?.onEvent(event);
-          const message = {
-            ...event.message,
-            createdAt: new Date().toISOString(),
-          };
-          messages.push(message);
-          live?.onEvent({ type: "message", message });
-        }, at * 1000),
-      );
+      const { script } = data;
+      const play = ({ event }: (typeof script)[number]) => {
+        if (event.type === "reaction")
+          react(event.messageId, event.emoji, event.profileId, event.on);
+        if (event.type === "rsvp")
+          rsvp(event.meetupId, event.profileId, event.going);
+        if (event.type !== "message") return live?.onEvent(event);
+        const message = {
+          ...event.message,
+          createdAt: new Date().toISOString(),
+        };
+        messages.push(message);
+        live?.onEvent({ type: "message", message });
+      };
+
+      // The script keeps its own time, which only passes while the tab is
+      // showing: a guest who looks away comes back to where they left, not
+      // to two minutes of messages landing at once, or to none left.
+      let next = 0;
+      let elapsed = 0;
+      let showingSince = document.hidden ? null : performance.now();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const now = () =>
+        elapsed +
+        (showingSince === null ? 0 : performance.now() - showingSince);
+      const run = () => {
+        clearTimeout(timer);
+        if (showingSince === null) return;
+        while (next < script.length && script[next].at * 1000 <= now())
+          play(script[next++]);
+        if (next < script.length)
+          timer = setTimeout(run, script[next].at * 1000 - now());
+      };
+      const onVisibility = () => {
+        if (document.hidden) {
+          elapsed = now();
+          showingSince = null;
+          clearTimeout(timer);
+        } else if (showingSince === null) {
+          showingSince = performance.now();
+          run();
+        }
+      };
+      document.addEventListener("visibilitychange", onVisibility);
+      run();
 
       stop = () => {
-        timers.forEach(clearTimeout);
+        clearTimeout(timer);
+        document.removeEventListener("visibilitychange", onVisibility);
         stop = null;
         live = null;
       };

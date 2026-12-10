@@ -143,7 +143,9 @@ export type LinkPreview = {
 // shown through a short-lived address made when it's needed. A guest's
 // sample photo, and one that's just been attached, has an address already
 // (`url`).
-export type PhotoRef = { path?: string; url?: string };
+// `small` is the same photo at the size a message shows it, where there's
+// a way to ask for one (the sample photos' host resizes; storage doesn't).
+export type PhotoRef = { path?: string; url?: string; small?: string };
 
 export type Reaction = {
   emoji: string;

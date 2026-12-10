@@ -18,17 +18,44 @@ export function GuestChat({ children }: { children: ReactNode }) {
   );
 }
 
+// Above the app the whole time, on every screen size: this is a guest
+// view, nothing is kept, and here's the way to an account. It's the
+// product's own strip, so it stays neutral whichever club is open.
+function GuestBanner() {
+  return (
+    <aside
+      aria-label="Guest view"
+      className="flex shrink-0 items-center justify-between gap-3 bg-shell pr-1.5 pl-4 text-sm text-shell-text tablet:pr-3"
+    >
+      <p className="min-w-0 truncate">
+        <span className="font-semibold">You&apos;re a guest.</span> Nothing
+        <span className="max-tablet:hidden"> you do here</span> is saved.
+      </p>
+      {/* A full-height touch target around a smaller button. */}
+      <Link
+        href="/sign-up"
+        className="group flex h-11 shrink-0 items-center px-1.5 outline-none tablet:h-10"
+      >
+        <span className="flex h-8 items-center rounded-sm bg-white px-3 text-sm-strong text-shell outline-offset-2 outline-white transition-colors duration-(--motion) ease-out group-hover:bg-shell-text group-focus-visible:outline-2">
+          Sign up
+        </span>
+      </Link>
+    </aside>
+  );
+}
+
 function Gate({ children }: { children: ReactNode }) {
   const status = useChat((state) => state.status);
 
   if (status === "ready")
     return (
-      <>
+      <div className="flex h-dvh flex-col">
+        <GuestBanner />
         {children}
         <QuickSwitcher />
         <MessageSearch />
         <PresenceWatch />
-      </>
+      </div>
     );
 
   return (

@@ -14,11 +14,6 @@ import type { GuestData, ScriptEvent } from "./types";
 // sample files hold things a guest must never receive, so they're never
 // imported by anything that reaches the browser.
 
-// How much of the script plays so far: up to the reactions to Nell's
-// message, half a minute in (spec/milestones.md). Raise this as features
-// arrive.
-const SCRIPT_EVENTS = 11;
-
 type RawMessage = {
   id: string;
   channelId?: string;
@@ -40,12 +35,46 @@ type RawMessage = {
   }[];
 };
 
+// The widest a photo is drawn in a message, on a screen with two pixels
+// to the point.
+const INLINE_WIDTH = 720;
+
+// The sample photos' host makes any size asked for in the address. In a
+// message they're shown at a third of their size, so ask for that: the
+// full one is for the viewer.
+function smaller(address: string, width: number, height: number) {
+  const url = new URL(address);
+  if (url.hostname !== "images.unsplash.com" || width <= INLINE_WIDTH)
+    return undefined;
+  if (!url.searchParams.has("w") || !url.searchParams.has("h"))
+    return undefined;
+  url.searchParams.set("w", String(INLINE_WIDTH));
+  url.searchParams.set(
+    "h",
+    String(Math.round((INLINE_WIDTH * height) / width)),
+  );
+  return url.href;
+}
+
+// The photo on screen when the guest arrives: the newest one in the
+// channel they land in. The page asks for it before the app's code has
+// loaded, since it's the biggest thing they're waiting to see.
+export function arrivalPhoto() {
+  const newest = (sample.messages as RawMessage[])
+    .filter((m) => m.channelId === script.startChannelId && !m.parentId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .find((m) => toPhoto(m.attachments));
+  const photo = newest && toPhoto(newest.attachments);
+  return photo ? (photo.small ?? photo.url) : undefined;
+}
+
 // A message's photo: the sample data's first image attachment.
 function toPhoto(attachments: RawMessage["attachments"]): Photo | null {
   const image = attachments?.find((a) => a.type === "image");
   return image
     ? {
         url: image.url,
+        small: smaller(image.url, image.width, image.height),
         width: image.width,
         height: image.height,
         alt: image.alt,
@@ -234,13 +263,15 @@ export function buildGuestData(): GuestData {
           !agents.has(e.message?.authorId ?? "") &&
           !mentionsAgent(e.message?.body ?? ""),
       )
-      .slice(0, SCRIPT_EVENTS)
-      .flatMap((e) => toScriptEvent(e, visibleIds, channelOf, meetupIds)),
+      .flatMap((e) => toScriptEvent(e, visibleIds, channelOf, meetupIds))
+      // In the order they play: the player takes them one after another.
+      .sort((a, b) => a.at - b.at),
   };
 }
 
-// The script's event types the app can show so far. The rest are skipped,
-// as is anything in a channel the guest isn't in.
+// The script's event types the app can show: all but the agent's, which
+// belongs to a feature this app doesn't have. Anything in a channel the
+// guest isn't in is skipped too.
 function toScriptEvent(
   e: RawEvent,
   visibleIds: Set<string>,

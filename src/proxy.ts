@@ -7,8 +7,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Everything except static assets, images and the guest experience,
-    // which never has a session.
-    "/((?!_next/static|_next/image|guest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // Everything except static assets, images, generated avatars and the
+    // guest experience, which never has a session.
+    "/((?!_next/static|_next/image|guest|avatars/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

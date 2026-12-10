@@ -50,6 +50,7 @@ export function ClubShell({ children }: { children: ReactNode }) {
     channelId?: string;
   }>();
   const basePath = useBasePath();
+  const guest = useIsGuest();
   const club = useChat((state) => state.clubs.find((c) => c.id === clubId));
   // On phones, the list is the club's own page; anything inside the club
   // (a conversation, its settings) takes the whole screen.
@@ -75,7 +76,8 @@ export function ClubShell({ children }: { children: ReactNode }) {
     <div
       data-club={club.colors.pair}
       style={clubColors(club)}
-      className="flex h-dvh flex-col bg-ground tablet:flex-row"
+      // A guest's app sits under the guest banner, in what's left.
+      className={`flex flex-col bg-ground tablet:flex-row ${guest ? "min-h-0 flex-1" : "h-dvh"}`}
     >
       <div
         className={`min-h-0 flex-1 flex-col tablet:flex tablet:flex-none tablet:flex-row ${inConversation ? "hidden" : "flex"}`}
