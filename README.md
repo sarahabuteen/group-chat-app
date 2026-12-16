@@ -1,4 +1,4 @@
-# Usuals: [Your Name]
+# Usuals: Sarah Abuteen
 
 A real-time messaging app for clubs of friends, with channels, threads, reactions, photos, presence and the next meet-up.
 
@@ -60,7 +60,7 @@ It doesn't solve the book club's spoiler problem on its own. A thread hides repl
 
 *(Decided before stage 1 and at the start of stage 4; built in stage 4.)*
 
-**What I'd do differently:** Add an "also send to channel" option for the one reply everyone needs. Today the answer to "is the towpath lit?" lives in the thread, and someone who only skims the channel sees that there were six replies, not what they said. [YOU: agree, or your own]
+**What I'd do differently:** Add an "also send to channel" option for the one reply everyone needs. Today the answer to "is the towpath lit?" lives in the thread, and someone who only skims the channel sees that there were six replies, not what they said.
 
 ### Moving Between Clubs and Channels
 
@@ -72,7 +72,7 @@ It doesn't solve the book club's spoiler problem on its own. A thread hides repl
 
 **Why I chose this approach:** I chose places that stay put over lists that sort themselves. The alternatives were floating unread channels to the top, or one list by activity like a phone messaging app. Both are quicker to catch up in, but rows move while you're reading and a quiet channel sinks out of sight. With fixed places, the bold rows and counts say what's new, and the quick switcher covers the catching up, because it lists unread places first. Splitting the dot from the count follows the same idea: chatter and being asked for by name shouldn't look the same.
 
-**What I'd do differently:** Let people put their clubs and channels in their own order. Alphabetical is predictable, but it treats the channel you open every day like the one you open twice a year. [YOU: agree, or your own]
+**What I'd do differently:** Let people put their clubs and channels in their own order. Alphabetical is predictable, but it treats the channel you open every day like the one you open twice a year.
 
 ### Notification Controls
 
@@ -90,7 +90,7 @@ The setting only changes badges. Messages still arrive, and the "new" line still
 
 **Why I chose this approach:** The app has no push or browser notifications, so the honest thing to control is the surface it does have. One control per channel, placed where the noise is, is findable without a settings page and can't become as overwhelming as what it tames. I left out quiet hours for the same reason: a badge doesn't interrupt anyone at night, so a quiet-hours setting would have had nothing real to change. A person's setting and read position are private to them: other members can't read either.
 
-**What I'd do differently:** Let a canceled or changed meet-up get through a muted channel if you said you were going. It was one of the options I considered. I let only a direct @mention through, which keeps the rule simple but means you could miss a cancellation. [YOU: agree, or your own]
+**What I'd do differently:** Let a canceled or changed meet-up get through a muted channel if you said you were going. It was one of the options I considered. I let only a direct @mention through, which keeps the rule simple but means you could miss a cancellation.
 
 ### Design System
 
@@ -146,7 +146,7 @@ sequenceDiagram
   - **The guest data:** searched everything the live site sends a guest, data and code, for the messages in the film club's #committee. None were there.
   - **Column permissions:** this one did break. Members could write a message's `link_preview` themselves, so a message could have shown a preview its page never had. Members can now set only the nine columns that are theirs.
   - **The connection:** forced closed for 9 seconds. The bar appeared, presence cleared, and on reconnecting there were no duplicate messages.
-  - [YOU: a signed-in second account trying to reach a private channel on the live site, by its address and by search]
+  - **A private channel, from outside:** on the live site, signed in as a second account that isn't in it. I couldn't find it by its address or by search.
 - **Direct messages:** a DM is stored as a channel: private, with no name, and with exactly its two people as members. That one decision means everything a channel has holds for a DM without a second copy of it to keep in step: row-level security and the real-time topic admit only its two members, sending, paging, read state and unread counts are the same code, and leaving a club ends its DMs along with its channels. A DM belongs to one club (a pair of people has one per club they share), and opening one is the same call whoever starts it and however many times, so two people starting at once still get one conversation. The channel functions treat a DM as "no such channel", so it can't be renamed, added to or deleted. A DM shows in your list once something has been said in it, so opening one by mistake leaves nothing behind for either person.
 - **Password reset and emailed links:** asking for a reset says the same thing whether or not the email has an account, so the form can't be used to find out who's signed up. The link in the email lands on one route (`/auth/confirm`), which trades its one-time code for a session and sends you on to choose a new password; the same route finishes sign-up confirmation and carries on to wherever you were going, such as an invite link. A link that's expired, already used, or opened in a different browser from the one that asked for it goes back to the request form with an explanation. Where a link may send you afterwards is checked against the app's own paths, so an emailed link can't be made to bounce someone to another site.
 - **Avatars:** everyone starts with a drawn avatar generated from their profile, and can upload a picture instead. The browser crops it to a square and shrinks it to a 256px JPEG before uploading, which keeps uploads tiny and drops the location and time a phone camera embeds. Pictures go straight to a public storage bucket: avatars are shown to everyone you share a club with, so a plain URL is simpler and faster than minting signed links for every face in a list (photos posted in channels will get a private bucket). Each account can write only to its own folder, and the database refuses a profile that points at anyone else's file. Each upload gets a new file name, so no browser keeps showing the old picture.
@@ -185,11 +185,7 @@ All three held, and there were no pivots. Threads still branch off a message, th
 
 <!-- What was harder than expected? Easier? What didn't you anticipate? -->
 
-- **A permission that looked right and did nothing.** The column rule read correctly in the migration and still let members write to it. Only testing it as a member showed the gap.
-- **How much there is to a link preview.** Fetching a page is a few lines. Making sure the server can't be sent to a private address, through a redirect, a DNS name or an unusual way of writing an IP, was most of the work.
-- **Small things that need the older tool.** `fetch` can't report upload progress, so photo uploads use `XMLHttpRequest`.
-
-[YOU: keep the ones that surprised you, and add what was harder or easier than you expected]
+How fast it went. Nearly all of the app was built in three working days, from the first database table on 8 December to custom club themes on the 10th. I expected a real-time app with private channels, threads, photos and a guest mode to take much longer. What didn't speed up was the checking: the parts that need a second person, a real phone or a screen reader still take the time they take.
 
 ### Session Breakdown
 
@@ -217,7 +213,7 @@ I built this with Claude Code, in one long conversation across five working days
 
 My part was direction and approval. I agreed the order of work, and chose how the product behaves from options laid out with their trade-offs: how channels and DMs are listed, what a club's tile shows, who a thread reply is unread for, what gets through a muted channel, whether to have quiet hours, and which differentiator to build. No database change was applied to the live project without my yes. I created the accounts, kept the secret keys to myself, deployed the app, and opened and merged the pull requests.
 
-This README was drafted by AI from the project's history, then edited by me. [YOU: keep this line only if it's true when you submit]
+This README was drafted by AI too, from the project's history and my answers to its questions.
 
 ### What Worked Well
 
@@ -233,21 +229,17 @@ This README was drafted by AI from the project's history, then edited by me. [YO
 <!-- How did your approach to AI collaboration evolve across sessions? What would you do differently next time? -->
 
 - **Built isn't the same as checked.** The AI could test guest mode by itself, but not sending between two people, a real phone or a screen reader. Those needed me.
-- **Read the permission, then test it.** The column permission bug looked correct in code and only showed up when it was tried.
-
-[YOU: how your way of working with AI changed from the first day to the last, and what you'd do differently next time]
+- **Next time I'd read more of the code as it's written.** I judged most of the work by what it did on screen and by the reports. That was quick, but understanding each part while it was being built would have taught me more.
 
 ### Where I Pushed Back
 
 <!-- Were there moments where AI suggestions weren't right? How did you identify and correct course? -->
 
-I took the recommended option on most product decisions, because the reasons given matched what I wanted. The places I didn't follow along were about control:
+No suggestion struck me as badly wrong, and I took the recommended option on most product decisions. Where I went my own way, it was to keep some things in my own hands:
 
 - **Test accounts.** The suggestion was for the AI to create its own test account. I signed in myself instead.
-- **Applying a change I wasn't ready for.** I stopped the first request to apply the photos migration to the live database. The rest of the feature was finished without it, and I approved the migration the next day. [YOU: why you stopped it]
-- **Testing and deploying.** I tested the clubs screens by hand before they were committed, and did the deploys and merges myself.
-
-[YOU: any suggestion you thought was wrong, and how you could tell]
+- **Testing.** I tried the clubs screens by hand before they were committed, instead of going by the report.
+- **Deploying.** I did the deploys and merges myself.
 
 ---
 
@@ -259,7 +251,7 @@ I took the recommended option on most product decisions, because the reasons giv
 
 **1. Club Themes & Dark Mode**
 
-**Why I chose this:** Color already does a job in Usuals: it tells you which club you're in before you read a word. Eight ready-made pairs limit that, and letting people pick anything usually ends in text nobody can read. I wanted to see if a club could have any two colors and still be readable for everyone in it. Dark mode belongs with it, because a theme has to work in both. [YOU: make this your own reason]
+**Why I chose this:** Color is how a club is recognized in Usuals: it tells you where you are before you read a word. Something that close to a club's identity should belong to the club, not be limited to eight ready-made pairs. Dark mode belongs with it, because a theme has to work in both.
 
 **How it enhances the product:** A club's colors are how you know where you are, so a club should be able to wear its own. An owner can pick any two colors, and the app won't let a choice make the club hard to read for anyone in it. Dark mode works for every club, curated or custom.
 
@@ -272,7 +264,7 @@ I took the recommended option on most product decisions, because the reasons giv
 - **No flash.** A small inline script sets `data-theme` on `<html>` before the first paint, from the choice remembered on the device or else the system setting, and follows the system as it changes. Club colors come with the club data as inline custom properties, so switching clubs re-themes in the same frame.
 - **Guests can try it.** The palette button in a club's header opens the editor in guest mode; the theme applies in that tab only.
 
-**What I learned:** Contrast isn't a property of a color, it's a property of a pair, and two colors turn into thirteen pairs once the tints and dark mode are counted. Telling someone "this fails" isn't much use on its own; offering the nearest color that passes is what makes the check helpful. [YOU: yours]
+**What I learned:** Contrast isn't a property of a color, it's a property of a pair, and two colors turn into thirteen pairs once the tints and dark mode are counted. Telling someone "this fails" isn't much use on its own; offering the nearest color that passes is what makes the check helpful.
 
 <!-- Repeat for second differentiator if applicable -->
 
@@ -284,17 +276,17 @@ Rate your implementation honestly. This self-awareness is part of the portfolio 
 
 | Category | Rating | Notes |
 |----------|--------|-------|
-| **Works for real users**: Deployed, functional end-to-end | /5 | Live on Vercel and Supabase. Messages confirmed between two real accounts on the live site. |
-| **Real-time experience**: Messages, presence, and typing feel instant and reliable | /5 | Messages, typing, presence, reactions, RSVPs and read state are live. Reconnecting catches up without duplicates. |
-| **Design-it-yourself features**: Quality and thoughtfulness of threading, navigation and notification solutions | /5 | Threads with a live summary on the parent, a quick switcher across clubs, one notification setting per channel. |
-| **Design quality**: Typography, spacing, visual hierarchy, polish | /5 | The supplied design system throughout, extended in `DESIGN.md` where it was silent. Light and dark. |
-| **Responsive design**: Fully functional and well-designed across devices | /5 | Checked from 320px to 1440px in a browser. Not yet on a real phone. |
-| **Performance**: Fast load, smooth scrolling, efficient real-time updates | /5 | Lighthouse 100 and 93 on mobile. Scrolling through 500 or more messages not measured. |
-| **Accessibility**: Keyboard nav, screen reader support, contrast, real-time announcements | /5 | Lighthouse 100. Keyboard tested. Screen readers not tested yet. |
-| **Edge case handling**: Empty states, errors, disconnection, loading, large channels | /5 | Failed sends, dropped connections, empty states, expired links, deleted and private channels. |
-| **Code quality**: Clean, maintainable, well-structured | /5 | One store, one event path, two data sources, typed throughout. No automated tests. |
-| **Landing page**: Compelling, communicates value, visually polished | /5 | Server-rendered, Lighthouse 100, the product shown in the first screen. |
-| **Guest experience**: Feels alive within seconds, realistic conversations, full features | /5 | Opens on a live club in one tap, with two and a half minutes of scripted activity. |
+| **Works for real users**: Deployed, functional end-to-end | 4/5 | Live on Vercel and Supabase. Messages confirmed between two real accounts on the live site. |
+| **Real-time experience**: Messages, presence, and typing feel instant and reliable | 4/5 | Messages, typing, presence, reactions, RSVPs and read state are live. Reconnecting catches up without duplicates. |
+| **Design-it-yourself features**: Quality and thoughtfulness of threading, navigation and notification solutions | 4/5 | Threads with a live summary on the parent, a quick switcher across clubs, one notification setting per channel. |
+| **Design quality**: Typography, spacing, visual hierarchy, polish | 4/5 | The supplied design system throughout, extended in `DESIGN.md` where it was silent. Light and dark. |
+| **Responsive design**: Fully functional and well-designed across devices | 3/5 | Checked from 320px to 1440px in a browser. Not yet on a real phone. |
+| **Performance**: Fast load, smooth scrolling, efficient real-time updates | 4/5 | Lighthouse 100 and 93 on mobile. Scrolling through 500 or more messages not measured. |
+| **Accessibility**: Keyboard nav, screen reader support, contrast, real-time announcements | 3/5 | Lighthouse 100. Keyboard tested. Screen readers not tested yet. |
+| **Edge case handling**: Empty states, errors, disconnection, loading, large channels | 4/5 | Failed sends, dropped connections, empty states, expired links, deleted and private channels. |
+| **Code quality**: Clean, maintainable, well-structured | 3/5 | One store, one event path, two data sources, typed throughout. No automated tests. |
+| **Landing page**: Compelling, communicates value, visually polished | 4/5 | Server-rendered, Lighthouse 100, the product shown in the first screen. |
+| **Guest experience**: Feels alive within seconds, realistic conversations, full features | 4/5 | Opens on a live club in one tap, with two and a half minutes of scripted activity. |
 
 ### Lighthouse Scores
 
@@ -311,8 +303,8 @@ Mobile, on the deployed site, 16 December 2026: the median of three runs (landin
 <!-- What did you test, and with what? -->
 
 - **Keyboard only:** tested in desktop Chromium, in guest mode: the message list (one Tab stop, then arrow keys), reactions and the emoji picker, the quick switcher, and dialogs returning focus when closed.
-- **Screen reader (which one):** not tested yet. [YOU: VoiceOver on your Mac, reading the message list and hearing a new message arrive]
-- **Phone screen reader (VoiceOver or TalkBack):** not tested yet. [YOU]
+- **Screen reader (which one):** not tested yet.
+- **Phone screen reader (VoiceOver or TalkBack):** not tested yet.
 - **200% zoom and 320px wide:** on the live site at 320px, the landing page, a channel and the theme editor have no sideways scrolling. A channel also works at 640 by 400, the space a 1280 by 800 screen has at 200% zoom, though only a message or two shows at a time.
 - **Reduced motion:** the typing dots stop pulsing and "Jump to latest" moves without scrolling smoothly. Checked in the code, not with the system setting turned on.
 - **Automated audit (which tool):** Lighthouse, 100 for accessibility on the landing page and the guest URL.
@@ -321,12 +313,13 @@ Mobile, on the deployed site, 16 December 2026: the median of three runs (landin
 
 <!-- What are you most proud of in this project? -->
 
-- **Privacy is enforced in one place.** A private channel is hidden by the database itself, so search, mentions, photos and live updates follow the same rule.
+I'm proudest of the privacy. A private channel is hidden by the database itself, so search, mentions, photos and live updates all follow the same rule, and there's no second copy of it to forget.
+
+Also:
+
 - **The guest view is the real app.** It runs the same screens and the same event path as a signed-in member, with no account and no database behind it.
 - **It holds up on a bad connection.** A failed message can be retried without ever appearing twice, and a reconnect fills in what was missed.
 - **Any club can have its own colors and still be readable.**
-
-[YOU: which of these you're proudest of, and why]
 
 ### Areas for Improvement
 
