@@ -34,7 +34,8 @@ export type ClubDraft = {
   name: string;
   description: string;
   crest: string;
-  // One of the curated pairs (src/lib/chat/clubs.ts).
+  // One of the curated pairs (src/lib/chat/clubs.ts), or "custom" for a
+  // club with colors of its own, which editing its details leaves alone.
   pair: string;
 };
 
@@ -323,6 +324,9 @@ export type DataSource = {
   joinClub(code: string): Promise<string>;
   leaveClub(clubId: string): Promise<void>;
   updateClub(clubId: string, draft: ClubDraft): Promise<void>;
+  // A curated pair, or "custom" with any two colors. The one club change
+  // a guest can make, in their own tab, to try it.
+  setClubColors(clubId: string, colors: Club["colors"]): Promise<void>;
   deleteClub(clubId: string): Promise<void>;
   // Channels, the same way. Each rejects with `code: "23505"` when the
   // club already has a channel of that name.

@@ -7,6 +7,7 @@ import {
   Lock,
   LogOut,
   MessagesSquare,
+  Palette,
   Plus,
   Search,
   Settings,
@@ -17,7 +18,7 @@ import {
   useRouter,
   useSelectedLayoutSegment,
 } from "next/navigation";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { UsualsMark } from "@/components/usuals-mark";
 import { badges } from "@/lib/chat/notify";
@@ -27,15 +28,10 @@ import { Avatar } from "./avatar";
 import { useBasePath, useChat, useIsGuest } from "./chat-provider";
 import { Crest } from "./crest";
 import { PresenceMark } from "./presence";
+import { clubTheme } from "./club-style";
 import { openQuickSwitcher } from "./quick-switcher";
+import { ThemeModeControl } from "./theme-mode";
 import { useNow } from "./use-now";
-
-// A club's two stored colors; tokens.css derives the rest inside [data-club].
-const clubColors = (club: Club) =>
-  ({
-    "--club": club.colors.club,
-    "--accent": club.colors.accent,
-  }) as CSSProperties;
 
 // A count in a circle. The min-width keeps a changing figure from moving
 // what's beside it.
@@ -74,8 +70,7 @@ export function ClubShell({ children }: { children: ReactNode }) {
 
   return (
     <div
-      data-club={club.colors.pair}
-      style={clubColors(club)}
+      {...clubTheme(club.colors)}
       // A guest's app sits under the guest banner, in what's left.
       className={`flex flex-col bg-ground tablet:flex-row ${guest ? "min-h-0 flex-1" : "h-dvh"}`}
     >
@@ -154,8 +149,7 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
                       : club.name
                 }${when ? `. Next meet-up: ${when.spoken}` : ""}`}
                 aria-current={current ? "true" : undefined}
-                data-club={club.colors.pair}
-                style={clubColors(club)}
+                {...clubTheme(club.colors)}
                 className={`flex h-11 w-11 items-center justify-center rounded-lg bg-club text-accent outline-offset-2 outline-white focus-visible:outline-2 ${current ? "ring-2 ring-accent" : ""}`}
               >
                 <Crest crest={club.crest} size={22} />
@@ -176,8 +170,7 @@ function ClubSwitcher({ currentId }: { currentId: string }) {
                 <span
                   aria-hidden="true"
                   className={`${badge} absolute -top-1.5 -right-1.5 bg-accent text-on-accent ring-2 ring-shell`}
-                  data-club={club.colors.pair}
-                  style={clubColors(club)}
+                  {...clubTheme(club.colors)}
                 >
                   {mentions > 99 ? "99+" : mentions}
                 </span>
@@ -241,6 +234,16 @@ function ChannelList({
             {members} {members === 1 ? "member" : "members"}
           </p>
         </div>
+        {guest && (
+          <Link
+            href={`${basePath}/${club.id}/theme`}
+            aria-label="Try a theme for this club"
+            title="Try a theme for this club"
+            className="ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-sm outline-offset-2 outline-accent transition-colors duration-(--motion) ease-out hover:bg-club-deep hover:text-on-club focus-visible:outline-2 tablet:h-9 tablet:w-9"
+          >
+            <Palette size={20} strokeWidth={1.75} aria-hidden="true" />
+          </Link>
+        )}
         {!guest && (
           <Link
             href={`${basePath}/${club.id}/settings`}
@@ -402,6 +405,7 @@ function ChannelList({
             <PresenceMark presence={myPresence} />
             <span className="sr-only">You&apos;re {myPresence}.</span>
           </span>
+          <ThemeModeControl />
           {guest ? (
             <>
               {/* Always on screen: this is a guest view, and it isn't kept. */}

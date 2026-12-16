@@ -16,6 +16,10 @@ const KEEP_PENDING = 15_000;
 // fetched don't count: they cost nothing.
 const FETCHES_PER_HOUR = 30;
 
+// How long the cache keeps an address at all. Past this it's deleted by
+// the daily ping, so the list of what's been shared doesn't grow forever.
+export const FORGET_AFTER = 30 * 24 * 60 * 60_000;
+
 export async function fetchPreview(link: string) {
   const page = await fetchPage(link);
   return page && parsePreview(link, page.url, page.html, page.charset);
@@ -37,9 +41,13 @@ export async function previewFor(
       .maybeSingle();
     if (!cached) break;
     const age = Date.now() - new Date(cached.fetched_at).getTime();
-    if (cached.status === "ok" && age < KEEP_PREVIEW)
-      return toLinkPreview(cached.preview);
-    if (cached.status === "none" && age < KEEP_NOTHING) return null;
+    const kept =
+      (cached.status === "ok" && age < KEEP_PREVIEW) ||
+      (cached.status === "none" && age < KEEP_NOTHING);
+    if (kept) {
+      console.info(`[preview] already fetched: ${new URL(link).host}`);
+      return cached.status === "ok" ? toLinkPreview(cached.preview) : null;
+    }
     // Someone else's message is fetching the same page: wait for theirs.
     if (cached.status === "pending" && age < KEEP_PENDING) await wait(1000);
     else break;

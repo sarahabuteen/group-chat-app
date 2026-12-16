@@ -14,6 +14,13 @@ const TIMEOUT = 5000;
 const MAX_BYTES = 1024 * 1024;
 const MAX_REDIRECTS = 3;
 
+// What the server's log says about each address: that it was refused, and
+// why, before any connection was made; or that it was fetched. Only the
+// host is written down, since the rest may be from a private channel.
+function note(what: string, host: string) {
+  console.info(`[preview] ${what}: ${host}`);
+}
+
 // Only the web, on its standard ports, with no sign-in in the address.
 function allowed(url: URL) {
   return (
@@ -30,8 +37,10 @@ function allowed(url: URL) {
 const publicLookup: LookupFunction = (hostname, options, callback) => {
   resolve(hostname, { all: true }).then(
     (found) => {
-      if (!found.length || !found.every((a) => isPublicAddress(a.address)))
+      if (!found.length || !found.every((a) => isPublicAddress(a.address))) {
+        note("refused, resolves to a private address", hostname);
         return callback(new Error("Not a public address"), "", 0);
+      }
       if (options.all) callback(null, found);
       else callback(null, found[0].address, found[0].family);
     },
@@ -47,8 +56,11 @@ function request(url: URL, signal: AbortSignal) {
     // An address that's already numbers never gets looked up: check it
     // here. (An IPv6 one comes with its brackets on.)
     const host = url.hostname.replace(/^\[|\]$/g, "");
-    if (isIP(host) && !isPublicAddress(host))
+    if (isIP(host) && !isPublicAddress(host)) {
+      note("refused, a private address", host);
       return fail(new Error("Not a public address"));
+    }
+    note("fetching", host);
 
     const send = url.protocol === "https:" ? https.request : http.request;
     const outgoing = send(
@@ -138,7 +150,10 @@ export async function fetchPage(
     // Redirects are followed here, one at a time, so each new address
     // gets the same checks as the first.
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      if (!allowed(url)) return null;
+      if (!allowed(url)) {
+        note("refused, not plain http or https on a standard port", url.host);
+        return null;
+      }
       const answer = await request(url, signal);
       if (!answer) return null;
       if ("html" in answer) return { url, ...answer };

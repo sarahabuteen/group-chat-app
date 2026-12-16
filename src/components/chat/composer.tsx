@@ -543,7 +543,7 @@ export function Composer({
             type="submit"
             aria-label="Send message"
             aria-disabled={blocked}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm bg-club text-on-club outline-offset-2 outline-club-ink transition-colors duration-(--motion) ease-out hover:bg-club-active focus-visible:outline-2 aria-disabled:opacity-50 tablet:h-9 tablet:w-9"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm bg-club text-on-club outline-offset-2 outline-club-ink dark:border dark:border-club-ink transition-colors duration-(--motion) ease-out hover:bg-club-active focus-visible:outline-2 aria-disabled:opacity-50 tablet:h-9 tablet:w-9"
           >
             <SendHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>

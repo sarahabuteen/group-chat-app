@@ -78,6 +78,7 @@ export type ChatState = {
   joinClub(code: string): Promise<string>;
   leaveClub(clubId: string): Promise<void>;
   updateClub(clubId: string, draft: ClubDraft): Promise<void>;
+  setClubColors(clubId: string, colors: Club["colors"]): Promise<void>;
   deleteClub(clubId: string): Promise<void>;
   // Channels: each resolves once the change shows in the lists here.
   createChannel(clubId: string, draft: ChannelDraft): Promise<string>;
@@ -453,6 +454,8 @@ export function createChatStore(source: DataSource) {
       joinClub: (code) => changed(source.joinClub(code)),
       leaveClub: (clubId) => changed(source.leaveClub(clubId)),
       updateClub: (clubId, draft) => changed(source.updateClub(clubId, draft)),
+      setClubColors: (clubId, colors) =>
+        changed(source.setClubColors(clubId, colors)),
       deleteClub: (clubId) => changed(source.deleteClub(clubId)),
 
       createChannel: (clubId, draft) =>

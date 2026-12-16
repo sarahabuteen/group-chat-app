@@ -517,6 +517,16 @@ export function createSupabaseSource(): DataSource {
       if (error) throw error;
     },
 
+    async setClubColors(clubId, colors) {
+      const { error } = await supabase.rpc("set_club_colors", {
+        club: clubId,
+        color_pair: colors.pair,
+        club_color: colors.club,
+        accent_color: colors.accent,
+      });
+      if (error) throw error;
+    },
+
     async deleteClub(clubId) {
       const { error } = await supabase.rpc("delete_club", { club: clubId });
       if (error) throw error;
