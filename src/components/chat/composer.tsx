@@ -359,7 +359,10 @@ export function Composer({
       <p role="alert" className="text-sm text-danger empty:hidden">
         {photoError}
       </p>
-      <div className="rounded-lg border border-rule-control bg-ground p-1.5 transition-colors duration-(--motion) ease-out focus-within:border-club-ink">
+      {/* The border's color is the focus state. Forced colors (Windows High
+          Contrast) replace border colors, so there's also an outline that
+          only shows there: transparent is painted in a system color. */}
+      <div className="rounded-lg border border-rule-control bg-ground p-1.5 outline-offset-1 outline-transparent transition-colors duration-(--motion) ease-out focus-within:border-club-ink focus-within:outline-2">
         {photo && (
           <div className="mb-1.5 flex gap-3 border-b border-rule p-1.5 pb-3">
             <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-md bg-card">

@@ -158,8 +158,9 @@ export function MessageSearch() {
             placeholder={`Search ${club?.name ?? "messages"}`}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            // The outline would double the dialog's own edge.
-            className="h-12 min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-3 [&::-webkit-search-cancel-button]:hidden"
+            // The outline would double the dialog's own edge, so it's
+            // transparent: only forced colors (Windows High Contrast) paint it.
+            className="h-12 min-w-0 flex-1 bg-transparent text-base text-ink outline-transparent -outline-offset-2 focus-visible:outline-2 placeholder:text-ink-3 [&::-webkit-search-cancel-button]:hidden"
           />
         </form>
         <p role="status" className="sr-only">
